@@ -15,3 +15,8 @@ export function nextStop(b, from, d) {
   if (d > 0 ? from >= last - EDGE : from <= EDGE) return null;
   return Math.min(last, Math.max(0, from + d * b.clientHeight * 0.85));
 }
+/** Where a link sits on the drawn page. PDFs measure from the bottom left, and the page may be turned. */
+export function linkBox(viewport, [x1, y1, x2, y2]) {
+  const [a, b] = viewport.convertToViewportPoint(x1, y1), [c, d] = viewport.convertToViewportPoint(x2, y2);
+  return { x: Math.min(a, c), y: Math.min(b, d), w: Math.abs(c - a), h: Math.abs(d - b) };
+}

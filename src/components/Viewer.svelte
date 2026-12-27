@@ -110,7 +110,7 @@
   .viewer { height: 100%; display: flex; flex-direction: column; }
   header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); } header .name { min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .body { flex: 1; min-height: 0; display: flex; }
-  nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { gap: 12px; } .item { min-height: 30px; }
+  nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { gap: 12px; } nav > :global(*) { flex-shrink: 0; } .item { min-height: 30px; padding-block: 5px; line-height: 1.3; } /* Long lists scroll instead of squeezing their lines together. */
   .size { min-width: 40px; text-align: center; } .fit[aria-pressed=true] { background: var(--active); border-color: var(--accent); }
   .paper { position: relative; flex: 1; min-width: 0; display: flex; } .arrows { position: absolute; right: 32px; bottom: 28px; z-index: 3; display: flex; flex-direction: column; gap: 8px; }
   .arrows button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,.35); } .arrows button:disabled { opacity: 1; color: var(--muted); } .arrows button:disabled svg { opacity: .45; }

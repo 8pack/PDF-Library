@@ -1,7 +1,9 @@
 // The parts of the page that can be checked without a browser: page sizes, arrow steps, tag colours and choosing a folder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { edges, fitScale, nextStop } from '../src/lib/page.js';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { edges, fitScale, linkBox, nextStop } from '../src/lib/page.js';
+import { makePdf } from './pdfs.js';
 import { sameTag, saveTag } from '../src/lib/tags.js';
 import { setup, until } from './util.js';
 
@@ -11,6 +13,12 @@ test('fit width and fit height fill the area', () => {
   near(fitScale('fit', tall, box), 2); near(fitScale('height', tall, box), 1); near(fitScale(1.25, tall, box), 1.25);
   near(fitScale('height', wide, box) * 400, 783); // Leaves room for the sideways scrollbar.
   near(fitScale('height', { width: 5, height: 5 }, box), 3); near(fitScale('height', tall, { ...box, height: 0 }), 0.1);
+});
+test('links sit in the right place on the page, also when it is turned', async (t) => {
+  const task = getDocument({ data: new Uint8Array(makePdf(['x'])), verbosity: 0 }); t.after(() => task.destroy());
+  const p = await (await task.promise).getPage(1), [, , W, H] = p.view;
+  assert.deepEqual(linkBox(p.getViewport({ scale: 2, rotation: 0 }), [10, 20, 40, 30]), { x: 20, y: (H - 30) * 2, w: 60, h: 20 });
+  assert.deepEqual(linkBox(p.getViewport({ scale: 1, rotation: 180 }), [10, 20, 40, 30]), { x: W - 40, y: 20, w: 30, h: 10 });
 });
 test('arrows move most of a screen, stop at the edge, then change page', () => {
   const b = { clientHeight: 1000, scrollHeight: 2000, scrollTop: 0 };

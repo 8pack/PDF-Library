@@ -1,7 +1,7 @@
 <script>
   // Draws one page, and nothing else. Leaving the page cancels whatever is still being drawn.
   import { tick } from 'svelte';
-  import { edges, fitScale, nextStop } from '../lib/page.js';
+  import { edges, fitScale, linkBox, nextStop } from '../lib/page.js';
   import { pageOf, pdfjs } from '../lib/pdf.js';
   let { pdf, page, zoom = 'fit', find = '', onpage, onscale, onedges } = $props();
   let box, sheet = $state(), canvas = $state(), layer = $state(), width = $state(0), full = $state(0), links = $state.raw([]), size = $state.raw({ w: 0, h: 0 }), error = $state(''), drawn = $state(0);
@@ -9,7 +9,7 @@
   $effect(() => {
     const n = page, z = zoom, w = width, h = zoom === 'height' ? full : 0; // Only Fit height needs drawing again when the height changes.
     if (!w || !canvas) return;
-    let old = false, task, text;
+    let old = false, shown = false, task, text;
     const t = setTimeout(async () => {
       try {
         const p = await pdf.getPage(n);
@@ -25,7 +25,7 @@
         await task.promise;
         if (old) return;
         canvas.width = next.width; canvas.height = next.height; canvas.getContext('2d').drawImage(next, 0, 0); next.width = 0;
-        size = { w: vp.width, h: vp.height }; error = ''; links = [];
+        size = { w: vp.width, h: vp.height }; error = ''; links = []; shown = true;
         layer.replaceChildren(); layer.style.setProperty('--total-scale-factor', scale);
         if (land) { const end = land === 'bottom'; land = null; await tick(); if (old) return; if (end) box.scrollTop = box.scrollHeight; } // The new page may be taller than the last one.
         text = new pdfjs.TextLayer({ textContentSource: p.streamTextContent(), container: layer, viewport: vp });
@@ -33,8 +33,8 @@
         if (old) return;
         drawn++;
         const notes = (await p.getAnnotations()).filter((a) => a.subtype === 'Link' && (a.url || a.dest));
-        if (!old) links = notes.map((a) => { const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect); return { url: a.url, dest: a.dest, x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) }; });
-      } catch (e) { if (!old && e.name !== 'RenderingCancelledException' && e.name !== 'AbortException') error = 'This page couldn’t be drawn.'; }
+        if (!old) links = notes.map((a) => { return { url: a.url, dest: a.dest, ...linkBox(vp, a.rect) }; });
+      } catch (e) { if (!old && e.name !== 'RenderingCancelledException' && e.name !== 'AbortException') { console.error(`Page ${n}:`, e); if (!shown) error = 'This page couldn’t be drawn.'; } } // Once the picture is up, only its text or links can be missing.
     }, 30);
     return () => { old = true; clearTimeout(t); task?.cancel(); text?.cancel(); };
   });
