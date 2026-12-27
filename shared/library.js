@@ -1,5 +1,6 @@
 // All reads and writes of the library's SQLite database. Shared by the helper (Node's SQLite) and the website (SQLite inside the browser).
 
+const SOFT_COLORS = 13; // The numbered colours in src/lib/icons.js. Any other colour is kept as #rrggbb.
 export const DEFAULT_SETTINGS = {
   theme: 'system', border: 'auto', view: 'large', sort: 'name', group: false, folders: false, brands: false, // Grouping: group is by device, folders by folder, brands by brand.
   leftOpen: true, rightOpen: true,
@@ -206,7 +207,7 @@ export class Library {
       if (other && other.id !== id) throw Object.assign(new Error('Another tag already has that name.'), { status: 409 });
       this.run('UPDATE tags SET name = ? WHERE id = ?', p.name.trim().slice(0, 60), id);
     }
-    if (Number.isInteger(p.color) && p.color >= 0 && p.color < 8) this.run('UPDATE tags SET color = ? WHERE id = ?', p.color, id);
+    if ((Number.isInteger(p.color) && p.color >= 0 && p.color < SOFT_COLORS) || /^#[0-9a-f]{6}$/i.test(p.color)) this.run('UPDATE tags SET color = ? WHERE id = ?', typeof p.color === 'string' ? p.color.toLowerCase() : p.color, id);
     if (typeof p.icon === 'string') this.run('UPDATE tags SET icon = ?, asset = NULL WHERE id = ?', p.icon.slice(0, 40), id);
     if (Number.isInteger(p.asset)) this.run('UPDATE tags SET asset = ? WHERE id = ?', p.asset, id);
   }

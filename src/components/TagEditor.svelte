@@ -1,7 +1,8 @@
 <script>
   import { api, app, plural } from '../lib/state.svelte.js';
-  import { COLORS, ICONS, colorOf, tint } from '../lib/icons.js';
+  import { ICONS, tint } from '../lib/icons.js';
   import { uploadPicture } from '../lib/upload.js';
+  import Swatches from './Swatches.svelte';
   import Field from './Field.svelte';
   import TagIcon from './TagIcon.svelte';
   let cur = $state(null), name = $state('');
@@ -18,7 +19,8 @@
 <form class="row" onsubmit={add}><input aria-label="New tag name" placeholder="New tag name" maxlength="60" bind:value={name}><button disabled={!name.trim()}>+ New tag</button></form>
 {#if tag}
   {#key tag.id}<div class="row" style="align-items:end;gap:16px"><Field label="Name" value={tag.name} maxlength="60" onsave={(v) => { const id = tag.id; if (v.trim()) save({ name: v }, id); }} /><span class="chip" style="{tint(tag)};padding:0 14px"><TagIcon {tag} size={16} />{tag.name}</span><span class="muted">On {plural(tag.uses, 'manual')}</span></div>{/key}
-  <span class="cap">Colour</span><div class="row">{#each COLORS as c, i (c.name)}<button class="chip" style="background:{c.back};color:{c.ink}" aria-pressed={colorOf(tag) === c} onclick={() => save({ color: i })}>{c.name}</button>{/each}</div>
+  {#key tag.id}<Swatches value={tag.color} onpick={(color) => save({ color })} />{/key}
+  <span class="muted">The text and icon take a readable shade of the colour you choose.</span>
   <span class="cap">Icon</span><div class="icons">{#each ICONS as [n, d] (n)}<button class="big" aria-pressed={!tag.asset && tag.icon === n} onclick={() => save({ icon: n })}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg>{n}</button>{/each}</div>
   <label>Upload a custom icon (SVG or PNG) <input type="file" accept=".svg,.png,image/svg+xml,image/png" onchange={icon}></label>
   <div><button onclick={del}>Delete tag</button></div>

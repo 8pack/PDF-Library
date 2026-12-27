@@ -151,6 +151,14 @@ test('the device can be set on several PDFs at once', async (t) => {
   await x.api('POST', '/manuals/bulk', { ids: [a.id], add: ['tag'] }); assert.equal((await x.find('A')).device, 'Kettle', 'tagging leaves it alone');
   await x.api('POST', '/manuals/bulk', { ids: [a.id, b.id], device: '' }); assert.equal((await x.find('B')).device, '');
 });
+test('tag colours: the numbered ones, any other as #rrggbb, and nothing else', async (t) => {
+  const x = await setup(t), { id } = await x.api('POST', '/tags', { name: 'Pump' }), set = async (color) => (await x.api('PATCH', '/tags/' + id, { color })).tags[0].color;
+  assert.equal(await set(12), 12); assert.equal(await set('#A1B2C3'), '#a1b2c3');
+  for (const bad of [13, -1, 1.5, 'red', '#fff', '#12345g', '#123456;x', null, ['#123456', 1]]) assert.equal(await set(bad), '#a1b2c3', String(bad));
+  const backup = await x.api('GET', '/backup'), snap = await x.api('DELETE', '/tags/' + id);
+  await x.api('POST', '/tags/restore', snap); assert.equal((await x.lib()).tags[0].color, '#a1b2c3');
+  const y = await setup(t); await y.api('POST', '/backup', backup); assert.equal((await y.lib()).tags[0].color, '#a1b2c3');
+});
 test('tags: folder tags, rename, delete and undo', async (t) => {
   const x = await setup(t);
   x.put('A.pdf', pdf('A'));
