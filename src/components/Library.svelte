@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from 'svelte';
-  import { api, app, plural, viewing } from '../lib/state.svelte.js';
+  import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { groupByDevice, inNav, matcher, sorters, warning } from '../lib/filter.js';
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
@@ -29,7 +29,7 @@
   const order = $derived(groups.flatMap((g) => g.items.map((m) => m.id)));
   const picked = $derived([...app.picked].map((i) => app.byId.get(i)).filter(Boolean));
   const results = $derived(inside.map((r) => ({ ...r, m: app.byId.get(r.id) })).filter((r) => r.m && passes(r.m, app.allTags(r.m))));
-  const navLabel = $derived(app.nav === 'fav' ? 'Favourites' : app.nav === 'recent' ? 'Recently opened' : 'Folder: ' + (app.folders.find((f) => f.id === app.nav)?.name ?? ''));
+  const navLabel = $derived(app.nav === 'fav' ? 'Favourites' : app.nav === 'recent' ? 'Recently opened' : (app.folders.find((f) => f.id === app.nav)?.kind === 'default' ? '' : 'Folder: ') + (app.folders.find((f) => f.id === app.nav)?.name ?? ''));
   const filtering = $derived(app.nav !== 'all' || app.q.trim() || app.tagFilter.length);
 
   $effect(() => { // Search inside manuals once typing settles. Later answers never replace newer ones.
@@ -162,7 +162,7 @@
     <button role="menuitem" onclick={act((m) => app.open(m.m))}>Open</button>
     <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
-    <button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>
+    {#if !web}<button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>{/if}
   </div>
 {/if}
 

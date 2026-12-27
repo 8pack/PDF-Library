@@ -1,14 +1,14 @@
 <script>
-  import { app } from '../lib/state.svelte.js';
+  import { app, web } from '../lib/state.svelte.js';
   import FolderInput from './FolderInput.svelte';
   let path = $state(''), busy = $state(false);
-  async function add(e) { e.preventDefault(); busy = true; await app.addFolder(path); busy = false; }
+  async function add(e) { e.preventDefault(); busy = true; await (web ? app.chooseFolder() : app.addFolder(path)); busy = false; }
 </script>
 <div class="wrap"><form onsubmit={add}>
-  <h1>Add your first folder of manuals</h1>
-  <p class="muted">Your PDFs stay where they are. Nothing leaves your laptop.</p>
-  <FolderInput autofocus placeholder="Browse, or paste a path, e.g. D:\Manuals" bind:value={path} />
-  <button class="primary" disabled={!path.trim() || busy}>{busy ? 'Adding…' : 'Add folder'}</button>
+  <h1>{web ? 'Choose a folder of PDFs' : 'Add your first folder of manuals'}</h1>
+  <p class="muted">Your PDFs stay where they are. {web ? 'Nothing is uploaded: they are read inside this browser.' : 'Nothing leaves your laptop.'}</p>
+  {#if !web}<FolderInput autofocus placeholder="Browse, or paste a path, e.g. D:\Manuals" bind:value={path} />{/if}
+  <button class="primary" disabled={(!web && !path.trim()) || busy}>{busy ? 'Adding…' : web ? 'Choose folder…' : 'Add folder'}</button>
   <span class="muted">Subfolders are included. You can add more folders later, or drop a PDF anywhere on this page.</span>
   <a href="#/settings/perf">Restore from a backup</a>
 </form></div>

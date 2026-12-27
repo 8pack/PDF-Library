@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { api, app, go, plural, viewing } from '../lib/state.svelte.js';
+  import { api, app, go, plural, viewing, web } from '../lib/state.svelte.js';
   import { contents, openPdf, pdfjs } from '../lib/pdf.js';
   import { tint } from '../lib/icons.js';
   import AddTag from './AddTag.svelte';
@@ -19,7 +19,7 @@
       total = p.numPages; page = clamp(at ?? m?.lastPage ?? 1); pdf = p;
       if (!viewing) app.update(id, { opened: true, lastPage: page });
       outline = await contents(p).catch(() => []);
-    }).catch((e) => { if (e.name !== 'AbortException' && !/destroyed/i.test(e.message)) problem = 'This manual can’t be opened. If it is on another drive, plug the drive in. The file may also be damaged.'; });
+    }).catch((e) => { if (e.name !== 'AbortException' && !/destroyed/i.test(e.message)) problem = web ? 'This PDF can’t be opened. Its folder may need to be connected again, or the file may have moved or be damaged.' : 'This manual can’t be opened. If it is on another drive, plug the drive in. The file may also be damaged.'; });
     return () => { task.destroy(); clearTimeout(saver); if (pdf) keep(); };
   });
   const clamp = (n) => Math.min(Math.max(1, Math.trunc(n) || 1), total || 1);
@@ -100,7 +100,7 @@
       <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}{#if viewing}<span class="chip mini" style={tint(t)}>{t.name}</span>{:else}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/if}{/each}</div>
       {#if !viewing}<AddTag onadd={(t) => app.tagNew([id], t)} />
       <button disabled={!pdf || (m.thumb.kind === 'page' && m.thumb.page === page)} onclick={async () => { await app.update(id, { thumb: { kind: 'page', page } }); app.say('This page is now the thumbnail.'); }}>Use this page as thumbnail</button>
-      <button onclick={() => app.reveal(m)}>Show in Explorer</button>{/if}
+      {#if !web}<button onclick={() => app.reveal(m)}>Show in Explorer</button>{/if}{/if}
       {#if m.notes}<span class="cap">Notes</span><span class="break" style="white-space:pre-wrap">{m.notes}</span>{/if}
       {#if !viewing}<span class="muted">Reopens at your last page.</span>{/if}
     </aside>{/if}

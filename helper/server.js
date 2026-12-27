@@ -11,13 +11,15 @@ import { Jobs } from './jobs.js';
 import { Phone, hashPin } from './phone.js';
 import { runningPrograms } from './games.js';
 import { pickFolder } from './picker.js';
-import { checkFolders, createManual, isInside, placeFile, reachable } from './scan.js';
-import { body, fail, headers, json, readJson, sendAsset, sendManual, sendStatic, sendThumb } from './http.js';
+import { checkFolders, createManual, hashFile, isInside, placeFile, reachable } from './scan.js';
+import { fail, libraryRoutes, need } from '../shared/routes.js';
+import { body, headers, json, readJson, sendAsset, sendManual, sendStatic, sendThumb } from './http.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
+const GITHUB_LIMIT = 100 * 1024 * 1024; // GitHub refuses larger files.
 export const cleanPath = (p) => { const s = String(p ?? '').trim().replace(/^"(.*)"$/, '$1').trim(); return s && path.isAbsolute(s) ? path.resolve(s) : null; };
 
-export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), port = 4817, phonePort = 4818, pcPort = port, phoneHost, gameCheckMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
+export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), defaultDir = path.join(ROOT, 'default'), port = 4817, phonePort = 4818, pcPort = port, phoneHost, gameCheckMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
   const store = new Store(dataDir), clients = new Map();
   const emit = (event, data = {}) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const res of clients.values()) res.write(msg); };
   const jobs = new Jobs({ store, thumbsDir: path.join(dataDir, 'thumbs'), emit, gameCheckMs });
@@ -38,9 +40,6 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     setTimeout(async () => { try { await close(); } catch (e) { console.error('Closing failed:', e); } onQuit(again); }, 200);
     return { id: startId };
   }
-  const need = (v, msg) => { if (!v) throw fail(400, msg); return v; };
-  const ids = (v) => (Array.isArray(v) ? v.filter(Number.isInteger) : []);
-  const tagIds = (v) => (Array.isArray(v) ? v : []).map((t) => (typeof t === 'string' ? store.ensureTag(t) : t)).filter(Number.isInteger);
 
   async function addFolder({ path: raw, name, tags }) {
     const dir = need(cleanPath(raw), 'Paste a full folder path, such as D:\\Manuals.');
@@ -55,29 +54,54 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     return { id };
   }
 
-  async function receive(req, rawName) {
+  /** The Default folder is part of the project, so its PDFs go to GitHub and show on the website. */
+  async function setUpDefault() {
+    if (!defaultDir) return;
+    await fsp.mkdir(defaultDir, { recursive: true });
+    const known = store.get('SELECT id FROM folders WHERE kind = \'default\' OR path = ? ORDER BY kind = \'default\' DESC', defaultDir);
+    if (known) store.run('UPDATE OR IGNORE folders SET path = ?, kind = \'default\' WHERE id = ?', defaultDir, known.id); // The project may have moved.
+    else store.run('INSERT INTO folders (path, name, kind) VALUES (?, \'Default\', \'default\')', defaultDir);
+  }
+  const defaultFolder = () => store.get('SELECT * FROM folders WHERE kind = \'default\'') ?? (() => { throw fail(404, 'There is no Default folder here.'); })();
+  const inDefault = (hash) => store.get('SELECT m.id, l.path FROM manuals m JOIN locations l ON l.manual_id = m.id AND l.present = 1 JOIN folders f ON f.id = l.folder_id AND f.kind = \'default\' WHERE m.hash = ?', hash);
+  function freeName(dir, name) { const stem = name.slice(0, -4); let file = path.join(dir, name); for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${stem} (${i}).pdf`); return file; }
+  /** Copies a PDF that is already in the library into the Default folder. The original stays where it is. */
+  async function copyToDefault(id) {
+    const folder = defaultFolder(), m = store.manual(manualId(id)), { hash } = store.row(id);
+    if (inDefault(hash)) return store.manual(id);
+    const st = m && await fsp.stat(m.path).catch(() => null);
+    if (!st) throw fail(404, 'This file can’t be reached right now.');
+    if (st.size > GITHUB_LIMIT) throw fail(413, 'GitHub doesn’t accept files over 100 MB, so this PDF can’t go in Default.');
+    if (await hashFile(m.path) !== hash) throw fail(409, 'This file has changed. Press Rescan, then try again.');
+    const file = freeName(folder.path, path.basename(m.path));
+    await fsp.copyFile(m.path, file, fs.constants.COPYFILE_EXCL);
+    placeFile(store, id, folder.id, file, await fsp.stat(file));
+    emit('library');
+    return store.manual(id);
+  }
+
+  async function receive(req, rawName, target = null) {
     // A browser hides where a dropped file came from, so keep a copy until its folder is added.
     const name = path.basename(String(rawName ?? '').replaceAll('\\', '/')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '');
     if (!/\.pdf$/i.test(name) || name.length > 200) throw fail(400, 'Only PDF files can be added.');
     await fsp.mkdir(tmpDir, { recursive: true });
     const tmp = path.join(tmpDir, randomUUID()), out = await fsp.open(tmp, 'w'), h = createHash('sha256');
-    let head = Buffer.alloc(0);
+    let head = Buffer.alloc(0), size = 0;
     try {
-      for await (const c of req) { if (head.length < 1024) head = Buffer.concat([head, c]).subarray(0, 1024); h.update(c); await out.write(c); }
+      for await (const c of req) { if (head.length < 1024) head = Buffer.concat([head, c]).subarray(0, 1024); size += c.length; if (target && size > GITHUB_LIMIT) throw fail(413, `“${name}” is over 100 MB, which GitHub doesn’t accept.`); h.update(c); await out.write(c); }
       await out.close();
       if (!req.complete) throw fail(400, 'The upload was cut off.');
       if (!head.includes('%PDF-')) throw fail(400, `“${name}” isn’t a PDF.`);
-      const hash = h.digest('hex'), had = store.get('SELECT m.id FROM manuals m JOIN locations l ON l.manual_id = m.id AND l.present = 1 WHERE m.hash = ?', hash);
+      const hash = h.digest('hex'), had = target ? inDefault(hash) : store.get('SELECT m.id FROM manuals m JOIN locations l ON l.manual_id = m.id AND l.present = 1 WHERE m.hash = ?', hash);
       if (had) return { id: had.id, existing: true };
-      await fsp.mkdir(inboxDir, { recursive: true });
-      const stem = name.slice(0, -4);
-      let file = path.join(inboxDir, name);
-      for (let i = 2; fs.existsSync(file); i++) file = path.join(inboxDir, `${stem} (${i}).pdf`);
+      const dir = target?.path ?? inboxDir;
+      await fsp.mkdir(dir, { recursive: true });
+      const file = freeName(dir, name);
       await fsp.rename(tmp, file);
       const st = await fsp.stat(file);
       return store.tx(() => {
-        store.run('INSERT OR IGNORE INTO folders (path, name, kind) VALUES (?, \'Inbox\', \'inbox\')', inboxDir);
-        const folder = store.get('SELECT id FROM folders WHERE path = ?', inboxDir), known = store.get('SELECT id FROM manuals WHERE hash = ?', hash);
+        if (!target) store.run('INSERT OR IGNORE INTO folders (path, name, kind) VALUES (?, \'Inbox\', \'inbox\')', inboxDir);
+        const folder = target ?? store.get('SELECT id FROM folders WHERE path = ?', inboxDir), known = store.get('SELECT id FROM manuals WHERE hash = ?', hash);
         const id = known?.id ?? createManual(store, hash, file);
         placeFile(store, id, folder.id, file, st);
         return { id, existing: false };
@@ -105,32 +129,16 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     return { settings: store.publicSettings(), phone: phone.info(), pcs: pcs.info() };
   }
 
-  const manualId = (id) => { if (!store.row(id)) throw fail(404, 'That manual isn’t in the library.'); return id; };
-  const tell = (list) => { for (const id of list) { const m = store.manual(id); if (m) emit('manual', m); } };
+  const { manualId, tagIds, routes: shared } = libraryRoutes({ store, emit, kick: () => jobs.kick() });
   const routes = [
+    // Changes are only taken as JSON, which another website can't send here.
+    ...shared.map(([method, re, fn]) => [method, re, async ({ req, url, id, id2 }) => fn({ id, id2, q: url.searchParams.get('q') ?? '', body: ['POST', 'PATCH'].includes(method) ? await readJson(req) : undefined })]),
     ['GET', /^\/api\/library$/, async () => { await checkFolders(store); return library(); }],
-    ['GET', /^\/api\/search$/, ({ url }) => store.search(url.searchParams.get('q') ?? '')],
-    ['PATCH', /^\/api\/manuals\/(\d+)$/, async ({ req, id }) => { store.updateManual(manualId(id), await readJson(req)); jobs.kick(); tell([id]); return store.manual(id); }],
-    ['DELETE', /^\/api\/manuals\/(\d+)$/, ({ id }) => { if (!store.forget(id)) throw fail(409, 'Only manuals whose file is missing can be removed.'); emit('library'); }],
-    ['GET', /^\/api\/manuals\/(\d+)\/find$/, ({ id, url }) => ({ ready: store.row(manualId(id)).text_state === 'done', pages: store.findInManual(id, url.searchParams.get('q') ?? '') })],
-    ['POST', /^\/api\/manuals\/(\d+)\/saved$/, async ({ req, id }) => { const b = await readJson(req); need(Number.isInteger(b.page) && b.page > 0, 'Which page?'); store.savePage(manualId(id), b.page, b.label ?? ''); tell([id]); return store.manual(id); }],
-    ['DELETE', /^\/api\/manuals\/(\d+)\/saved\/(\d+)$/, ({ id, id2 }) => { store.deleteSavedPage(manualId(id), id2); tell([id]); return store.manual(id); }],
     ['POST', /^\/api\/manuals\/(\d+)\/reveal$/, async ({ id }) => {
       const m = store.manual(manualId(id));
       if (!m || !fs.existsSync(m.path)) throw fail(404, 'This file can’t be reached right now.');
       await explorer(m.path);
     }],
-    ['POST', /^\/api\/manuals\/bulk$/, async ({ req }) => {
-      const b = await readJson(req), list = ids(b.ids);
-      store.tagManuals(list, { add: tagIds(b.add), remove: ids(b.remove) });
-      if (typeof b.favourite === 'boolean') store.tx(() => { for (const i of list) store.updateManual(i, { favourite: b.favourite }); });
-      emit('library');
-      return { tags: store.tags(), manuals: list.map((i) => store.manual(i)).filter(Boolean) };
-    }],
-    ['POST', /^\/api\/tags$/, async ({ req }) => { const id = need(store.ensureTag(String((await readJson(req)).name ?? '')), 'Type a name for the tag.'); emit('library'); return { id, tags: store.tags() }; }],
-    ['POST', /^\/api\/tags\/restore$/, async ({ req }) => { const b = await readJson(req); need(b.tag?.name, 'Nothing to restore.'); const id = store.restoreTag(b); emit('library'); return { id, tags: store.tags() }; }],
-    ['PATCH', /^\/api\/tags\/(\d+)$/, async ({ req, id }) => { store.updateTag(id, await readJson(req)); emit('library'); return { tags: store.tags() }; }],
-    ['DELETE', /^\/api\/tags\/(\d+)$/, ({ id }) => { const snap = store.deleteTag(id); if (!snap) throw fail(404, 'That tag is already gone.'); emit('library'); return snap; }],
     ['POST', /^\/api\/assets$/, async ({ req }) => {
       const mime = (req.headers['content-type'] ?? '').split(';')[0];
       if (!ASSET_TYPES.includes(mime)) throw fail(415, 'Use an SVG, PNG, JPEG or WebP picture.');
@@ -144,21 +152,11 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
       res.on('close', gone); // Closing or reloading the page closes the window too.
       try { return { path: await picker(mine.signal) }; } finally { picking = null; res.off('close', gone); }
     }],
-    ['PATCH', /^\/api\/folders\/(\d+)$/, async ({ req, id }) => {
-      const b = await readJson(req);
-      if (typeof b.name === 'string' && b.name.trim()) store.run('UPDATE folders SET name = ? WHERE id = ?', b.name.trim().slice(0, 100), id);
-      store.tagFolder(id, { add: tagIds(b.add), remove: ids(b.remove) });
-      emit('library');
-      return { folders: store.folders(), tags: store.tags() };
-    }],
-    ['DELETE', /^\/api\/folders\/(\d+)$/, ({ id }) => { // Forgets where the files are. Tags and notes stay, and come back if the folder does.
-      const f = store.get('SELECT kind FROM folders WHERE id = ?', id);
-      if (f?.kind === 'inbox') throw fail(409, 'The Inbox holds the only copy of PDFs you dropped in.');
-      store.run('DELETE FROM folders WHERE id = ?', id); emit('library');
-    }],
     ['POST', /^\/api\/folders\/(\d+)\/rescan$/, ({ id }) => jobs.scan(id)],
     ['POST', /^\/api\/rescan$/, async () => (await Promise.all(store.all('SELECT id FROM folders').map((f) => jobs.scan(f.id)))).filter(Boolean)],
     ['POST', /^\/api\/inbox$/, async ({ req, url }) => { const r = await receive(req, url.searchParams.get('name')); emit('library'); jobs.kick(); return r; }],
+    ['POST', /^\/api\/default$/, async ({ req, url }) => { const r = await receive(req, url.searchParams.get('name'), defaultFolder()); emit('library'); jobs.kick(); return r; }],
+    ['POST', /^\/api\/manuals\/(\d+)\/default$/, async ({ req, id }) => { await readJson(req); return copyToDefault(id); }],
     ['PATCH', /^\/api\/settings$/, async ({ req }) => changeSettings(await readJson(req))],
     ['GET', /^\/api\/programs$/, () => runningPrograms()],
     ['POST', /^\/api\/visible$/, async ({ req }) => { const b = await readJson(req); if (jobs.viewers.has(b.client)) { jobs.viewers.set(b.client, !!b.visible); jobs.changed(); } }],
@@ -168,7 +166,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
       const dir = path.join(dataDir, 'backups'); // What was here before is saved first, so an import can be taken back.
       await fsp.mkdir(dir, { recursive: true });
       await fsp.writeFile(path.join(dir, `before-import-${new Date().toISOString().replace(/[:.]/g, '-')}.json`), JSON.stringify(store.exportBackup()));
-      const r = store.importBackup(b);
+      const r = store.importBackup(b, (f) => (path.isAbsolute(f.path) ? f.path : null)); // The website's folders have no place on a disk.
       emit('library');
       for (const id of r.folders) jobs.scan(id).catch((e) => console.error('Scan failed:', e));
       jobs.kick();
@@ -208,6 +206,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   }
   const url0 = (req) => new URL(req.url, 'http://x');
 
+  await setUpDefault();
   const server = http.createServer((req, res) => {
     handle(req, res).catch((e) => {
       if (!e.status) console.error(req.method, req.url, e);
@@ -218,7 +217,8 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   await phone.sync(); await pcs.sync();
   // A first scan that was cut off by closing the app carries on next time.
-  for (const f of store.all("SELECT id FROM folders WHERE kind = 'folder' AND scanned_at = 0")) jobs.scan(f.id).catch((e) => console.error('Scan failed:', e));
+  // The Default folder is small and changes with the project, so it is checked every time.
+  for (const f of store.all("SELECT id FROM folders WHERE kind = 'default' OR (kind = 'folder' AND scanned_at = 0)")) jobs.scan(f.id).catch((e) => console.error('Scan failed:', e));
   let closing;
   const close = () => (closing ??= (async () => {
     jobs.close(); await phone.stop(); await pcs.stop();

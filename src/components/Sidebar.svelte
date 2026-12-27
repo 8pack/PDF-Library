@@ -1,12 +1,12 @@
 <script>
-  import { app, viewing } from '../lib/state.svelte.js';
+  import { app, viewing, web } from '../lib/state.svelte.js';
   import { PATH, tint } from '../lib/icons.js';
   import { inNav } from '../lib/filter.js';
   import TagIcon from './TagIcon.svelte';
   import Look from './Look.svelte';
   import Jobs from './Jobs.svelte';
   let look = $state(false);
-  const places = $derived([['all', 'All manuals'], ['fav', '★ Favourites'], ['recent', 'Recently opened'], ...app.folders.filter((f) => f.kind === 'folder' || f.count).map((f) => [f.id, f.name + (f.offline ? ' (unplugged)' : '')])]
+  const places = $derived([...app.folders.filter((f) => f.kind === 'default').map((f) => [f.id, f.name]), ['all', 'All PDFs'], ['fav', '★ Favourites'], ['recent', 'Recently opened'], ...app.folders.filter((f) => f.kind === 'folder' || (f.kind === 'inbox' && f.count)).map((f) => [f.id, f.name + (f.offline ? (web ? ' (not connected)' : ' (unplugged)') : '')])]
     .map(([key, label]) => ({ key, label, n: app.manuals.reduce((n, m) => n + inNav(m, key), 0) })));
 </script>
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') look = false; }} />
@@ -21,6 +21,7 @@
   <div class="row">{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} />{t.name}</button>{:else}<span class="muted">{viewing ? 'No tags yet.' : 'Tags you add show up here.'}</span>{/each}</div>
   {#if viewing}<span class="muted">View only. Changes are made on the main PC.</span>{:else}<a href="#/settings/tags">Edit tags and icons</a>{/if}
   <div class="foot">
+    {#if app.remind}<div class="remind"><span>Your tags and notes are kept only in this browser.</span><div class="row"><button onclick={() => app.exportBackup()}>Export backup</button><button class="plain" onclick={() => app.later(7)}>Later</button></div></div>{/if}
     <Jobs />
     {#if look}<button class="backdrop" aria-label="Close appearance" onclick={() => (look = false)}></button><div class="look rise" role="dialog" aria-label="Appearance"><Look compact /></div>{/if}
     <div class="row" style="flex-wrap:nowrap"><button class="row grow" onclick={() => (look = !look)} aria-expanded={look} style="flex-wrap:nowrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d={PATH.look} /></svg>Appearance</button>
@@ -31,6 +32,7 @@
   nav { flex: 0 0 260px; height: 100%; overflow: hidden auto; padding: 20px 20px 0; background: var(--panel); display: flex; flex-direction: column; gap: 14px; }
   .places { display: flex; flex-direction: column; gap: 4px; }
   .foot { margin-top: auto; position: sticky; bottom: 0; z-index: 23; display: flex; flex-direction: column; gap: 10px; padding: 10px 0 14px; background: var(--panel); }
+  .remind { display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   .look { position: absolute; bottom: calc(100% - 4px); left: 0; right: 0; z-index: 22; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--card); border: 1px solid var(--ctlline); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.4); }
   .gear { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; }
   :global([data-shape=pill]) nav { border-radius: 0 28px 28px 0; }

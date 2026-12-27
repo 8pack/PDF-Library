@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isPersonal } from '../shared/mode.js';
 import { createHelper, lowPriority } from './server.js';
 
 lowPriority();
@@ -13,6 +14,7 @@ function startAgain() {
   console.log('Restarting in the background.');
 }
 try {
+  if (!isPersonal()) throw new Error('IS_PERSONAL=false is the website, which has no helper. Remove it, or set it to true, to run on this PC.');
   const helper = await createHelper({ port, phonePort: port + 1, dataDir, onQuit: (again) => { if (again) startAgain(); process.exit(0); } });
   console.log(`Personal PDF Library is running at http://127.0.0.1:${helper.port}`);
   for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(s, async () => { await helper.close(); process.exit(0); });

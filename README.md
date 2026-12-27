@@ -15,14 +15,28 @@ Your PDF manuals in one place: tagged, searchable inside, and kept on this lapto
 | Folder | Holds |
 | --- | --- |
 | `data` | Your tags, notes and search index (`library.db`), thumbnails, dropped PDFs (`Inbox`) and automatic copies made before an import (`backups`). **Don't delete it.** |
+| `default` | PDFs you want to be **public**. They go to GitHub and onto the website. Everything else in your library stays off both |
 | `helper` | The helper program (Node.js) |
-| `src` | The app's pages (Svelte) |
+| `shared` | The library's rules and database, used by the helper and by the website |
+| `src` | The app's pages (Svelte). `src/web` is the website's library, which runs in the browser |
 | `dist` | The built app. `npm run build` makes it again |
 | `test` | Tests, run with `npm test` |
 
 `npm run shortcut` puts the desktop shortcut back. If you move this folder, run it again.
 
 **From a fresh copy** (needs Node.js 24 or newer): `npm install`, `npm run build`, then `npm run shortcut`. `data` and `dist` are not kept in Git.
+
+## The website version
+
+The same project also builds a website that anyone can open. It reads PDFs from folders on the visitor's own computer. No PDF, tag or note is uploaded: they stay in that browser, so export a backup now and then. The PC app and the website keep separate libraries, and a backup from one can be imported into the other.
+
+`IS_PERSONAL` decides which version is built: `true`, the default, is the app on this PC and `false` is the website.
+
+**To put it on Vercel:** in the project's Settings → Environment Variables add `IS_PERSONAL` with the value `false`, then redeploy. `vercel.json` holds the rest. Without the variable the build stops with a message, so the wrong version never goes online.
+
+**The Default folder** is shown to every visitor. Add PDFs to it from the PC app (choose one, then *Add to Default…*, or Settings → Folders → *Add PDFs…*), then commit and push. A PDF stays in the project's history on GitHub even after you delete it, so only add what may be public for good.
+
+Chrome and Edge on a computer remember your folders, though they may ask for permission again. Other browsers ask you to choose the folder on each visit.
 
 ## Shortcuts
 

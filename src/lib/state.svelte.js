@@ -1,12 +1,19 @@
+import { PERSONAL } from './mode.js';
 import { applyLook } from './looks.js';
 import { saveTag } from './tags.js';
 
 /** True on another PC, which reaches the helper by its network address and may only look. The helper enforces this too. */
-export const viewing = !['127.0.0.1', 'localhost'].includes(location.hostname);
+export const viewing = PERSONAL && !['127.0.0.1', 'localhost'].includes(location.hostname);
 const MINE = 'ml-mine'; // Where another PC keeps its own theme, sorting and so on.
 const mine = () => { try { return JSON.parse(localStorage.getItem(MINE)) ?? {}; } catch { return {}; } };
 
+/** The website's library, which lives in this browser. Null when there is a helper. */
+export const web = PERSONAL ? null : await import('../web/client.js');
+const DAY = 864e5, SAVED = 'pdf-backup'; // When a backup was last saved or put off, on the website.
+const savedAt = () => { try { return Number(localStorage.getItem(SAVED)) || 0; } catch { return 0; } };
+
 export async function api(method, path, body) {
+  if (web) return web.request(method, path, body);
   let r;
   try { r = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); } catch { throw new Error(viewing ? 'The main PC isn’t answering.' : 'The helper isn’t answering. Open Personal PDF Library from its desktop shortcut.'); }
   const j = await r.json().catch(() => ({}));
@@ -23,6 +30,7 @@ class App {
   folders = $state.raw([]); tags = $state.raw([]); manuals = $state.raw([]);
   settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({}); pcs = $state.raw({});
   route = $state.raw({ page: 'library' });
+  waiting = $state(false); failed = $state(false); backupDue = $state(savedAt()); // Website only.
   toast = $state.raw(null); dropped = $state.raw(null);
   // Kept here so they are still in place after closing the viewer.
   q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; multi = $state(false); scroll = 0;
@@ -30,6 +38,10 @@ class App {
   tagById = $derived(new Map(this.tags.map((t) => [t.id, t])));
   byId = $derived(new Map(this.manuals.map((m) => [m.id, m])));
   folderTags = $derived(new Map(this.folders.map((f) => [f.id, f.tags])));
+  /** Folders the browser has to be given again before their PDFs can be opened. */
+  cut = $derived(web ? this.folders.filter((f) => f.offline && f.kind === 'folder') : []);
+  /** Tags and notes exist only in this browser, so ask for a backup now and then. */
+  remind = $derived(!!web && Date.now() > this.backupDue && this.manuals.some((m) => m.tags.length || m.notes || m.brand || m.model || m.device || m.warranty || m.saved.length));
   inherited(m) { return [...new Set(m.folderIds.flatMap((f) => this.folderTags.get(f) ?? []))]; }
   allTags(m) { return [...new Set([...m.tags, ...this.inherited(m)])].map((t) => this.tagById.get(t)).filter(Boolean); }
 
@@ -65,6 +77,7 @@ class App {
   async login(pin) { await api('POST', '/login', { pin }); await this.load(); this.locked = false; }
   connect() {
     if (viewing) return this.watch();
+    if (web) return this.connectWeb();
     const client = Math.random().toString(36).slice(2);
     let es, retry = 1000;
     const start = () => {
@@ -97,12 +110,43 @@ class App {
     } catch (e) { this.restarting = false; this.say(e.message); }
   }
 
+  connectWeb() {
+    web.listen((event, data) => {
+      if (event === 'waiting') this.waiting = true;
+      else if (event === 'failed') { this.waiting = false; this.failed = true; }
+      else if (event === 'status') this.status = data;
+      else if (event === 'manual') this.patch(data);
+      else if (event === 'library' && this.ready) this.refresh();
+    });
+    this.load().then(() => { this.waiting = false; }, () => { this.failed = true; });
+    const seen = () => { api('POST', '/visible', { visible: !document.hidden }).catch(() => {}); if (!document.hidden && this.stale) this.refresh(); };
+    document.addEventListener('visibilitychange', seen);
+    if (document.hidden) seen();
+  }
+  /** Website only: has the browser ask for a folder, then adds it. */
+  async chooseFolder() { return this.try(async () => { const got = await web.pickFolder(); if (got) return this.addFolder(got); }); }
+  async reconnect(folders = this.cut) {
+    return this.try(async () => {
+      let n = 0;
+      for (const f of folders) if (await web.reconnect(f)) n++;
+      await this.load();
+      if (n < folders.length) this.say('Some folders are still not connected, so their PDFs can’t be opened yet.');
+    });
+  }
+  later(days) { this.backupDue = Date.now() + days * DAY; try { localStorage.setItem(SAVED, String(this.backupDue)); } catch {} }
+  async exportBackup() {
+    return this.try(async () => {
+      web.saveFile(`Personal PDF Library backup ${new Date().toISOString().slice(0, 10)}.json`, new Blob([JSON.stringify(await api('GET', '/backup'))], { type: 'application/json' }));
+      this.later(30);
+    });
+  }
+
   async set(patch) {
     this.settings = { ...this.settings, ...patch };
     if ('theme' in patch || 'border' in patch) applyLook(this.settings.theme, this.settings.border);
     if (viewing) { try { localStorage.setItem(MINE, JSON.stringify({ ...mine(), ...patch })); } catch {} return true; }
     this.saving = (this.saving ?? 0) + 1;
-    try { const r = await api('PATCH', '/settings', patch); this.phone = r.phone; this.pcs = r.pcs ?? {}; if (this.saving === 1) this.settings = r.settings; return true; } catch (e) { this.say(e.message); this.refresh(); return false; } finally { this.saving--; }
+    try { const r = await api('PATCH', '/settings', patch); this.phone = r.phone ?? {}; this.pcs = r.pcs ?? {}; if (this.saving === 1) this.settings = r.settings; return true; } catch (e) { this.say(e.message); this.refresh(); return false; } finally { this.saving--; }
   }
   update(id, patch) { return this.try(async () => this.patch(await api('PATCH', '/manuals/' + id, patch))); }
   favourite(ids, on) { this.manuals = this.manuals.map((m) => (ids.includes(m.id) ? { ...m, favourite: on } : m)); return this.try(() => api('POST', '/manuals/bulk', { ids, favourite: on })); }
@@ -116,7 +160,7 @@ class App {
   }
   toggleFilter(id) { this.tagFilter = this.tagFilter.includes(id) ? this.tagFilter.filter((t) => t !== id) : [...this.tagFilter, id]; }
   open(m, page) {
-    if (m.state === 'offline') return this.say(`Plug in the drive that holds “${m.folder}” to open this manual.`);
+    if (m.state === 'offline') return this.say(web ? `Connect the folder “${m.folder}” again to open this PDF.` : `Plug in the drive that holds “${m.folder}” to open this manual.`);
     if (m.state === 'missing') return this.say('This file is missing. If you moved it, add its new folder or press Rescan.');
     openAt(m.id, page);
   }
@@ -130,7 +174,22 @@ class App {
       this.say((bits.length ? bits.join(', ') : 'Nothing has changed') + (off.length ? `. Can’t reach ${off.join(', ')}, so its details are kept as they were` : '') + '.');
     });
   }
-  async addFolder(path) { return this.try(async () => { const r = await api('POST', '/folders', { path }); this.say('Folder added. Its manuals appear as they are found.'); this.refresh(); return r; }); }
+  /** what: a path for the helper, or what the browser's folder window returned. */
+  async addFolder(what) { return this.try(async () => { web?.persist(); const r = await api('POST', '/folders', web ? what : { path: what }); this.say('Folder added. Its manuals appear as they are found.'); this.refresh(); return r; }); }
+  /** PC only: copies a manual, or uploads PDFs, into the public Default folder. */
+  toDefault(id) { return this.try(async () => { const m = await api('POST', `/manuals/${id}/default`, {}); await this.load(); this.say(`“${m.name}” is in Default. It goes public with your next push to GitHub.`); return m; }); }
+  async addToDefault(files) {
+    let n = 0, wrong;
+    for (const f of files) try { this.say(`Adding “${f.name}”…`); await this.send('/default', f); n++; } catch (e) { wrong = e.message; }
+    await this.try(() => this.load());
+    this.say(wrong ?? `${plural(n, 'PDF')} added to Default. ${n === 1 ? 'It goes' : 'They go'} public with your next push to GitHub.`);
+  }
+  async send(to, file) {
+    if (web) return api('POST', to, { file });
+    const r = await fetch(`/api${to}?name=` + encodeURIComponent(file.name), { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file }), j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    return j;
+  }
   async drop(files) {
     const pdfs = [...files].filter((f) => /\.pdf$/i.test(f.name));
     if (!pdfs.length) return this.say('Only PDF files can be dropped here.');
@@ -139,15 +198,14 @@ class App {
     for (const f of pdfs) {
       this.say(`Adding “${f.name}”…`);
       try {
-        const r = await fetch('/api/inbox?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: f }), j = await r.json();
-        if (!r.ok) throw new Error(j.error);
+        const j = await this.send('/inbox', f);
         last = j.id; if (j.existing) had++; else added.push(f.name.replace(/\.pdf$/i, ''));
       } catch (e) { wrong = e.message; }
     }
     await this.try(() => this.load());
     if (last) { this.q = ''; this.nav = 'all'; this.tagFilter = []; this.sel = last; this.picked = new Set([last]); go('#/'); }
     this.toast = null;
-    if (added.length) this.dropped = added;
+    if (added.length) { web?.persist(); this.dropped = added; }
     if (wrong) this.say(wrong); else if (had) this.say(had === 1 && !added.length ? 'That PDF is already in your library.' : `${had} already in your library.`);
   }
 }

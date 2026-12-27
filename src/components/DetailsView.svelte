@@ -1,6 +1,6 @@
 <script>
   // The details panel on another PC: everything can be read, nothing changed.
-  import { app, openAt, plural } from '../lib/state.svelte.js';
+  import { app, openAt, plural, web } from '../lib/state.svelte.js';
   import { tint } from '../lib/icons.js';
   import { warranty } from '../lib/filter.js';
   let { picked } = $props();
@@ -11,7 +11,7 @@
 <aside>
   {#if one}
     <strong class="break">{one.name}</strong><span class="muted">{one.folder}{one.pages ? ' · ' + plural(one.pages, 'page') : ''}</span>
-    {#if one.state === 'offline'}<span class="warn">The drive that holds this manual is unplugged.</span>
+    {#if one.state === 'offline'}<span class="warn">{web ? 'Its folder isn’t connected.' : 'The drive that holds this manual is unplugged.'}</span>
     {:else if one.state === 'missing'}<span class="warn">This file is missing.</span>
     {:else}<a href="#/view/{one.id}">Open manual →</a>{/if}
     {#if one.problem}<span class="warn">{one.problem === 'password' ? 'This PDF has a password, so it can’t be searched. You can still open it.' : 'This PDF couldn’t be read. It may be damaged.'}</span>{/if}

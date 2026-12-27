@@ -1,5 +1,5 @@
 <script>
-  import { api, app, plural, viewing } from '../lib/state.svelte.js';
+  import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { install } from '../lib/install.svelte.js';
   import { tint } from '../lib/icons.js';
   import AddTag from './AddTag.svelte';
@@ -9,11 +9,11 @@
   import TagEditor from './TagEditor.svelte';
   import Jobs from './Jobs.svelte';
   let { section } = $props();
-  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', 'Performance and backup'], ['phone', 'Phone and other PCs'], ['app', 'Install app']].filter(([k]) => !viewing || k === 'look');
+  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', web ? 'Backup' : 'Performance and backup'], ['phone', 'Phone and other PCs'], ['app', 'Install app']].filter(([k]) => (web ? k !== 'phone' : !viewing || k === 'look'));
   const s = $derived(app.settings);
-  let path = $state(''), busy = $state(false), adding = $state(null), programs = $state.raw(null), game = $state(''), pin = $state(''), file = $state(), quit = $state(false);
+  let path = $state(''), busy = $state(false), adding = $state(null), programs = $state.raw(null), game = $state(''), pin = $state(''), file = $state(), more = $state(), publish = $state(null), quit = $state(false);
 
-  async function add(e) { e.preventDefault(); busy = true; if (await app.addFolder(path)) path = ''; busy = false; }
+  async function add(e) { e.preventDefault(); busy = true; if (await (web ? app.chooseFolder() : app.addFolder(path))) path = ''; busy = false; }
   const change = (f, patch) => app.try(async () => { const r = await api('PATCH', '/folders/' + f.id, patch); app.folders = r.folders; app.tags = r.tags; });
   const addNew = async (f, t) => { const id = await app.makeTag(t); if (id) await change(f, { add: [id] }); };
   async function remove(f) {
@@ -28,7 +28,7 @@
   async function restore(e) {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
-    await app.try(async () => { let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('This file isn’t a Personal PDF Library backup.'); } const r = await api('POST', '/backup', b); await app.load(); app.say(`Restored ${plural(r.restored, 'manual')}${r.folders ? ` and ${plural(r.folders, 'folder')}` : ''}.`); });
+    await app.try(async () => { let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('This file isn’t a Personal PDF Library backup.'); } if (web && app.manuals.some((m) => m.tags.length || m.notes)) await app.exportBackup(); const r = await api('POST', '/backup', b); await app.load(); app.say(`Restored ${plural(r.restored, 'manual')}${r.folders ? ` and ${plural(r.folders, 'folder')}` : ''}.`); });
   }
   async function access(patch) { if (await app.set({ ...(pin ? { phonePin: pin } : {}), ...patch })) pin = ''; }
   const noPin = $derived(!s.phonePinSet && !/^\d{6}$/.test(pin));
@@ -39,13 +39,15 @@
   <main>
     {#if section === 'folders'}
       <h1>Folders</h1>
-      <form class="row" onsubmit={add}><div class="grow" style="min-width:300px"><FolderInput placeholder="Browse, or paste a path, e.g. D:\Manuals\Car" bind:value={path} /></div><button class="primary" disabled={!path.trim() || busy}>Add folder</button>{#if app.folders.length}<button type="button" onclick={() => app.rescan()}>Rescan all</button>{/if}</form>
-      <span class="muted">Subfolders are included. Files stay where they are; tags are saved separately.</span>
+      <form class="row" onsubmit={add}>{#if web}<button class="primary" disabled={busy}>Choose folder…</button>{:else}<div class="grow" style="min-width:300px"><FolderInput placeholder="Browse, or paste a path, e.g. D:\Manuals\Car" bind:value={path} /></div><button class="primary" disabled={!path.trim() || busy}>Add folder</button>{/if}{#if app.folders.length}<button type="button" onclick={() => app.rescan()}>Rescan all</button>{/if}</form>
+      <span class="muted">Subfolders are included. Files stay where they are; tags are saved separately.{web ? (web.remembers ? ' Nothing is uploaded. Your browser may ask for permission again when you come back.' : ' Nothing is uploaded. This browser can’t remember folders, so you choose them again on each visit. Chrome and Edge on a computer can.') : ''}</span>
       {#each app.folders as f (f.id)}<section class="panel row">
-        <div class="grow" style="min-width:240px">{#if f.kind === 'inbox'}<strong>Inbox</strong><br><span class="muted break">{plural(f.count, 'PDF')} you dropped in. Add the folder each one came from and its copy here is removed.</span>
-          {:else}<Field label="" aria-label="Folder name" value={f.name} onsave={(v) => change(f, { name: v })} /><span class="muted break">{f.path} · {plural(f.count, 'PDF')}</span>{#if f.offline}<br><span class="warn">Unplugged. Tags and details are kept until the drive returns.</span>{/if}{/if}</div>
+        <div class="grow" style="min-width:240px">{#if f.kind === 'inbox'}<strong>Inbox</strong><br><span class="muted break">{plural(f.count, 'PDF')} you dropped in{web ? ', kept inside this browser' : ''}. Add the folder each one came from and its copy here is removed.</span>
+          {:else if f.kind === 'default'}<strong>Default</strong><br><span class="muted break">{plural(f.count, 'PDF')}{web ? ' that came with this website.' : ` in ${f.path}. These are public: they go to GitHub with your next push, and the website shows them to everyone.`}</span>
+          {:else}<Field label="" aria-label="Folder name" value={f.name} onsave={(v) => change(f, { name: v })} /><span class="muted break">{web ? '' : f.path + ' · '}{plural(f.count, 'PDF')}</span>{#if f.offline}<br><span class="warn">{web ? 'Not connected. Tags and details are kept.' : 'Unplugged. Tags and details are kept until the drive returns.'}</span>{/if}{/if}</div>
         {#each f.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { remove: [t.id] })}>{t.name} ×</button>{/each}
-        <button onclick={() => (adding = adding === f.id ? null : f.id)} aria-expanded={adding === f.id}>+ Tag</button><button onclick={() => app.rescan(f)}>Rescan</button>{#if f.kind !== 'inbox'}<button onclick={() => remove(f)}>Remove</button>{/if}
+        <button onclick={() => (adding = adding === f.id ? null : f.id)} aria-expanded={adding === f.id}>+ Tag</button>{#if web && f.offline && f.kind === 'folder'}<button class="primary" onclick={() => app.reconnect([f])}>Reconnect</button>{:else if !web || f.kind !== 'default'}<button onclick={() => app.rescan(f)}>Rescan</button>{/if}{#if f.kind === 'default' && !web}<button onclick={() => more.click()}>Add PDFs…</button><input type="file" accept=".pdf,application/pdf" multiple hidden bind:this={more} onchange={(e) => { publish = [...e.target.files]; e.target.value = ''; }}>{/if}{#if f.kind === 'folder'}<button onclick={() => remove(f)}>Remove</button>{/if}
+        {#if f.kind === 'default' && publish?.length}<div class="row" style="flex-basis:100%"><span class="grow">Make {publish.length === 1 ? `“${publish[0].name}”` : plural(publish.length, 'PDF')} public? After your next push to GitHub, anyone can see and download {publish.length === 1 ? 'it' : 'them'}, and the project’s history there keeps a copy.</span><button onclick={() => { const p = publish; publish = null; app.addToDefault(p); }}>Add to Default</button><button onclick={() => (publish = null)}>Cancel</button></div>{/if}
         {#if adding === f.id}<div class="row" style="flex-basis:100%"><span class="muted">Every manual in this folder gets:</span>{#each app.tags.filter((t) => !f.tags.includes(t.id)) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { add: [t.id] })}>+ {t.name}</button>{/each}
           <AddTag onadd={(t) => addNew(f, t)} label="New tag for this folder" placeholder="New tag + Enter" /></div>{/if}
       </section>{/each}
@@ -58,7 +60,8 @@
         <div class="col" style="flex:1 1 260px"><input type="search" placeholder="Search manuals…" aria-label="Preview search"><button class="nav" aria-pressed="true">Appliances · 3</button><button class="nav">Car · 1</button><div class="row"><button>Button</button><button style="background:var(--sel);border-color:var(--accent)">Selected</button></div><a href="#/settings/look">A link</a><label><input type="checkbox" checked> A checkbox</label><div class="note">Removed “kitchen” · Undo</div></div>
       </div>
     {:else if section === 'perf'}
-      <h1>Performance and backup</h1><h2>Light on resources</h2>
+      <h1>{web ? 'Backup' : 'Performance and backup'}</h1>
+      {#if !web}<h2>Light on resources</h2>
       <span class="muted">Folders are only checked when you press Rescan. The viewer draws one page at a time, and each thumbnail is made once and saved.</span>
       <label><input type="checkbox" checked={s.pauseHidden} onchange={(e) => app.set({ pauseHidden: e.target.checked })}> Stop all work while the window is hidden or closed</label>
       <label><input type="checkbox" checked={s.pauseGames} onchange={(e) => app.set({ pauseGames: e.target.checked })}> Pause background work while a game is running</label>
@@ -69,12 +72,13 @@
           {#if programs}<select aria-label="Running programs" onchange={(e) => { if (e.target.value) setGames([...s.games, e.target.value]); e.target.value = ''; }}><option value="">Running now…</option>{#each programs as p (p)}<option>{p}</option>{/each}</select>{:else}<button type="button" onclick={loadPrograms}>Pick from running programs</button>{/if}</form>
         <span class="muted">Your open programs are only checked while there is background work to do.</span></div>{/if}
       <div><button onclick={() => app.set({ paused: !s.paused })} aria-pressed={s.paused}>{s.paused ? 'Resume background work' : 'Pause background work now'}</button></div>
-      <h2 style="margin-top:16px">Tags and backup</h2>
+      <h2 style="margin-top:16px">Tags and backup</h2>{:else}<span>Your tags, notes and settings are kept only in this browser, on this computer. Clearing the browser’s data for this site deletes them, but never your PDFs. Export a backup now and then, or to move to another computer.</span>{/if}
       <span>Files are matched by their contents, so tags and details follow a renamed or moved PDF. A backup holds everything you typed or chose, but not the PDFs themselves.</span>
-      <div class="row"><a class="button" href="/api/backup" download>Export backup</a><button onclick={() => file.click()}>Import backup…</button><input type="file" accept=".json,application/json" hidden bind:this={file} onchange={restore}></div>
-      <span class="muted">Importing puts back the details of every manual in the backup and leaves other manuals alone. What you have now is first saved to data\backups.</span>
-      <h2 style="margin-top:16px">Helper</h2>
-      {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div class="row"><button disabled={app.restarting} onclick={() => app.restart()}>{app.restarting ? 'Restarting…' : 'Restart the helper'}</button><button disabled={app.restarting} onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}
+      <div class="row">{#if web}<button onclick={() => app.exportBackup()}>Export backup</button>{:else}<a class="button" href="/api/backup" download>Export backup</a>{/if}<button onclick={() => file.click()}>Import backup…</button><input type="file" accept=".json,application/json" hidden bind:this={file} onchange={restore}></div>
+      <span class="muted">Importing puts back the details of every manual in the backup and leaves other manuals alone. {web ? 'What you have now is downloaded first. Folders in the backup then wait under Folders for you to connect them. A backup from the PC app works here too.' : 'What you have now is first saved to data\\backups.'}</span>
+      {#if web}<label><input type="checkbox" checked={s.pauseHidden} onchange={(e) => app.set({ pauseHidden: e.target.checked })}> Stop reading PDFs while this tab is hidden</label>
+      {:else}<h2 style="margin-top:16px">Helper</h2>
+      {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div class="row"><button disabled={app.restarting} onclick={() => app.restart()}>{app.restarting ? 'Restarting…' : 'Restart the helper'}</button><button disabled={app.restarting} onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}{/if}
     {:else if section === 'phone'}
       <h1>Phone and other PCs</h1>
       <span>Read your manuals on your phone or another PC in your home. They can look, search and read, but change nothing. The same PIN opens both.</span>
@@ -90,7 +94,7 @@
     {:else}
       <h1>Install app</h1><span>Add Personal PDF Library to your desktop and taskbar. It opens in its own window and is still a web page (a Progressive Web App).</span>
       {#if install.done}<strong>Installed ✓</strong>{:else if install.prompt}<div><button class="primary" onclick={ask}>Install app</button></div>{:else}<span>In Chrome or Edge, use the install icon at the right end of the address bar.</span>{/if}
-      <span class="muted">An installed web app can’t start the helper by itself. The Personal PDF Library desktop shortcut starts it and opens the window, so use that one day to day.</span>
+      <span class="muted">{#if web}Installing also lets the browser remember your folders, so it doesn’t ask for permission each time.{:else}An installed web app can’t start the helper by itself. The Personal PDF Library desktop shortcut starts it and opens the window, so use that one day to day.{/if}</span>
     {/if}
   </main>
 </div>

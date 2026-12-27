@@ -1,0 +1,157 @@
+// The website's library, run here with Node's SQLite and pretend browser folders. The same shared code answers in the browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createBackend } from '../src/web/backend.js';
+import { isPersonal } from '../shared/mode.js';
+import { buildDefaults } from '../scripts/default-data.js';
+import { makePdf } from './pdfs.js';
+import { setup, until } from './util.js';
+
+/** A folder as a browser hands it over: { 'a.pdf': 'text', sub: {...} }. Set .denied to take permission away. */
+class Dir {
+  kind = 'directory'; denied = false;
+  constructor(name, tree = {}) { this.name = name; this.at = new Map(Object.entries(tree).map(([n, v]) => [n, typeof v === 'string' ? new FileHandle(n, v) : new Dir(n, v)])); }
+  check() { if (this.denied) throw Object.assign(new Error('No permission'), { name: 'NotAllowedError' }); }
+  async *values() { this.check(); yield* this.at.values(); }
+  async get(n, make) { this.check(); if (!this.at.has(n)) { if (!make) throw Object.assign(new Error('None'), { name: 'NotFoundError' }); this.at.set(n, make()); } return this.at.get(n); }
+  getDirectoryHandle(n) { return this.get(n); }
+  getFileHandle(n, o) { return this.get(n, o?.create && (() => new FileHandle(n, ''))); }
+  async removeEntry(n) { this.at.delete(n); }
+  async isSameEntry(o) { return o === this; }
+}
+class FileHandle {
+  kind = 'file';
+  constructor(name, text) { this.name = name; this.set(text); }
+  set(text, time = 1000) { this.file = new File([text], this.name, { lastModified: time }); }
+  async getFile() { return this.file; }
+  async createWritable() { let d; return { write: async (x) => { d = x; }, close: async () => { this.file = new File([d], this.name, { lastModified: 2000 }); } }; }
+}
+const pdf = (text) => '%PDF-' + text;
+/** Pretends to be the page: each file is one page holding its own text. */
+const reader = async (op, { file, page, from }) => { const text = await file.text(); if (op === 'thumb') { if (text.includes('needs a password')) throw new Error('password'); return { pages: 1, page: 1, data: new Uint8Array([1, 2, 3]) }; } return op === 'text' ? { rows: [{ page: from, text }] } : { text: `scan ${page}` }; };
+
+async function site(t, { db = new DatabaseSync(':memory:'), handles = new Map(), inbox = new Dir('Inbox'), defaults = null, ask = reader } = {}) {
+  const events = [], b = await createBackend({ db, inbox, defaults, ask, emit: (e, d) => events.push([e, d]), handles: { get: async (id) => handles.get(id), put: async (id, h) => handles.set(id, h), delete: async (id) => handles.delete(id) } });
+  t.after(() => clearTimeout(b.jobs.teller));
+  const x = { ...b, events, handles, inbox, db };
+  x.api = (m, p, body) => b.handle(m, p, body);
+  x.lib = () => x.api('GET', '/library');
+  x.find = async (name) => (await x.lib()).manuals.find((m) => m.name === name);
+  x.idle = () => until(() => !b.jobs.busy && !b.jobs.scans.length, 5000, 'work to finish');
+  x.add = async (what) => { const r = await x.api('POST', '/folders', what); await x.idle(); return r.id; };
+  return x;
+}
+const ERROR = 'Error code E24 means the drain is blocked';
+
+test('IS_PERSONAL chooses the version', () => {
+  for (const v of [undefined, '', 'true', 'TRUE']) assert.equal(isPersonal({ IS_PERSONAL: v }), true);
+  assert.equal(isPersonal({ IS_PERSONAL: 'false' }), false);
+  assert.throws(() => isPersonal({ IS_PERSONAL: 'no' }), /true for the version on this PC/);
+});
+test('website: a chosen folder is read, searched and tagged, and only its PDFs count', async (t) => {
+  const x = await site(t), dir = new Dir('Manuals', { 'Washer.pdf': pdf(ERROR), 'notes.txt': 'no', Car: { 'Golf.PDF': pdf('oil and filters for the car') } });
+  const id = await x.add({ handle: dir }), lib = await x.lib(), m = await x.find('Washer');
+  assert.deepEqual(lib.manuals.map((k) => [k.name, k.path, k.state, k.pages]).sort(), [['Golf', 'Manuals/Car/Golf.PDF', 'ok', 1], ['Washer', 'Manuals/Washer.pdf', 'ok', 1]]);
+  assert.deepEqual(lib.folders.map((f) => [f.kind, f.count]), [['folder', 2]], 'an empty Default and Inbox stay out of sight');
+  assert.deepEqual((await x.api('GET', '/search?q=' + encodeURIComponent('e24 drain'))).map((r) => r.id), [m.id]);
+  const { id: tag } = await x.api('POST', '/tags', { name: 'kitchen' });
+  await x.api('POST', '/manuals/bulk', { ids: [m.id], add: [tag] }); await x.api('PATCH', `/manuals/${m.id}`, { notes: 'filter 12' });
+  assert.deepEqual([(await x.find('Washer')).tags, (await x.find('Washer')).notes], [[tag], 'filter 12']);
+  assert.equal((await (await x.api('GET', `/manuals/${m.id}/file`)).file.text()), pdf(ERROR));
+  assert.equal((await x.api('GET', `/manuals/${m.id}/thumb`)).data.length, 3);
+  await assert.rejects(x.api('POST', '/folders', { handle: dir }), { status: 409 }); await assert.rejects(x.api('GET', '/nothing'), { status: 404 });
+  // The file is renamed and moved: same contents, same record.
+  dir.at.get('Car').at.set('Bosch.pdf', new FileHandle('Bosch.pdf', pdf(ERROR))); dir.at.delete('Washer.pdf');
+  await x.api('POST', `/folders/${id}/rescan`); assert.deepEqual([(await x.find('Bosch')).id, (await x.find('Bosch')).tags], [m.id, [tag]]);
+});
+test('website: a folder needs permission again after a restart, and loses nothing meanwhile', async (t) => {
+  const dir = new Dir('Manuals', { 'A.pdf': pdf('words') }), a = await site(t), id = await a.add({ handle: dir }), m = await a.find('A');
+  await a.api('PATCH', `/manuals/${m.id}`, { notes: 'mine' });
+  dir.denied = true;
+  const b = await site(t, { db: a.db, handles: a.handles, inbox: a.inbox });
+  assert.deepEqual([(await b.find('A')).state, (await b.find('A')).notes], ['offline', 'mine']);
+  await assert.rejects(b.api('GET', `/manuals/${m.id}/file`), { status: 404 });
+  assert.equal((await b.api('POST', `/folders/${id}/rescan`)).offline, true); assert.equal((await b.find('A')).state, 'offline', 'not marked missing');
+  assert.equal(await b.api('GET', `/folders/${id}/handle`), dir);
+  dir.denied = false; await b.api('POST', `/folders/${id}/connect`, {});
+  assert.equal((await b.find('A')).state, 'ok');
+});
+test('website: a browser that can’t remember folders gets the same one back when it is chosen again', async (t) => {
+  const files = [{ path: 'sub/A.pdf', file: new File([pdf('words')], 'A.pdf', { lastModified: 5 }) }], a = await site(t), id = await a.add({ name: 'Books', files });
+  await a.api('PATCH', `/manuals/${(await a.find('A')).id}`, { notes: 'kept' });
+  const b = await site(t, { db: a.db, handles: a.handles });
+  assert.equal((await b.find('A')).state, 'offline');
+  assert.equal(await b.add({ name: 'Books', files }), id); assert.deepEqual([(await b.find('A')).state, (await b.find('A')).notes], ['ok', 'kept']);
+  // Removing a folder and undoing it.
+  await b.api('DELETE', `/folders/${id}`); assert.equal((await b.lib()).manuals.length, 0);
+  await b.add({ path: 'Books', name: 'My books', tags: [] }); assert.deepEqual([(await b.find('A')).notes, (await b.lib()).folders[0].name], ['kept', 'My books']);
+});
+test('website: a dropped PDF is kept in the browser until its folder is added', async (t) => {
+  const x = await site(t), file = new File([pdf('dropped words')], 'D.pdf');
+  const r = await x.api('POST', '/inbox', { file }); await x.idle();
+  assert.equal(r.existing, false); assert.equal((await x.find('D')).folder, 'Inbox'); assert.equal((await x.api('POST', '/inbox', { file })).existing, true);
+  await assert.rejects(x.api('POST', '/inbox', { file: new File(['hello'], 'x.pdf') }), { status: 400 });
+  await x.add({ handle: new Dir('Real', { 'D.pdf': pdf('dropped words') }) });
+  assert.deepEqual([(await x.find('D')).id, (await x.find('D')).folder, x.inbox.at.size], [r.id, 'Real', 0]);
+});
+test('website: work waits while the tab is hidden or paused, and a locked PDF is marked', async (t) => {
+  const x = await site(t);
+  await x.api('POST', '/visible', { visible: false });
+  x.api('POST', '/folders', { handle: new Dir('M', { 'A.pdf': pdf('a'), 'L.pdf': pdf('needs a password') }) });
+  await until(() => x.jobs.waiters.length, 2000, 'the pause'); assert.equal(x.jobs.status().paused, 'hidden');
+  await x.api('PATCH', '/settings', { paused: true }); await x.api('POST', '/visible', { visible: true }); assert.equal(x.jobs.status().paused, 'manual');
+  await x.api('PATCH', '/settings', { paused: false }); await x.idle();
+  assert.deepEqual([(await x.find('A')).textState, (await x.find('L')).problem], ['done', 'password']);
+});
+test('a short Japanese page keeps its text after English recognition', async (t) => {
+  const x = await site(t, { ask: async (op, a) => (op === 'ocr' ? { text: 'GARBLED ENGLISH LETTERS' } : reader(op, a)) });
+  await x.add({ handle: new Dir('M', { 'Rice.pdf': '取扱説明書' }) });
+  assert.equal((await x.api('GET', '/search?q=' + encodeURIComponent('取扱'))).length, 1);
+});
+test('a backup moves from the PC to the website, where its folders wait to be connected', async (t) => {
+  const pc = await setup(t), bytes = makePdf([ERROR]);
+  pc.put('Washer.pdf', bytes); await pc.add();
+  const m = await pc.find('Washer'); await pc.api('PATCH', `/manuals/${m.id}`, { notes: 'from the PC' }); await pc.api('POST', '/manuals/bulk', { ids: [m.id], add: ['kitchen'] });
+  const x = await site(t, { ask: async (op, a) => (op === 'thumb' ? { pages: 1, page: 1, data: null } : { rows: [{ page: a.from, text: ERROR }], text: '' }) });
+  assert.deepEqual(await x.api('POST', '/backup', await pc.api('GET', '/backup')), { restored: 1, folders: 1 });
+  assert.deepEqual((await x.lib()).folders.map((f) => [f.name, f.offline]), [['books', true]]);
+  const dir = new Dir('books'); dir.at.set('Washer.pdf', Object.assign(new FileHandle('Washer.pdf', ''), { file: new File([bytes], 'Washer.pdf') }));
+  await x.add({ handle: dir });
+  const w = await x.find('Washer'), lib = await x.lib();
+  assert.deepEqual([w.notes, w.tags.map((i) => lib.tags.find((k) => k.id === i).name), lib.folders.length, w.state], ['from the PC', ['kitchen'], 1, 'ok']);
+  // And back: the PC leaves out folders that only a browser knows.
+  assert.deepEqual(await pc.api('POST', '/backup', await x.api('GET', '/backup')), { restored: 1, folders: 0 });
+});
+
+test('the Default folder: added to on the PC, built into the website, and taken away again', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-default-')), def = path.join(tmp, 'default'), out = path.join(tmp, 'out');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const pc = await setup(t, { defaultDir: def }); pc.put('Washer.pdf', makePdf([ERROR])); await pc.add();
+  const m = await pc.find('Washer'); await pc.api('PATCH', `/manuals/${m.id}`, { notes: 'private note' });
+  await pc.api('POST', `/manuals/${m.id}/default`, {}); await pc.api('POST', `/manuals/${m.id}/default`, {});
+  assert.deepEqual(fs.readdirSync(def), ['Washer.pdf'], 'copied once'); assert.ok(fs.existsSync(path.join(pc.books, 'Washer.pdf')), 'the original stays');
+  const up = (name, body) => fetch(`${pc.url}/api/default?name=${name}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body });
+  assert.equal((await up('Garden.pdf', makePdf(['Mowing the lawn in spring and autumn']))).status, 200); assert.equal((await up('No.pdf', 'hello')).status, 400);
+  await pc.idle();
+  const lib = await pc.lib(), folder = lib.folders.find((f) => f.kind === 'default');
+  assert.deepEqual([folder.name, folder.count, (await pc.find('Washer')).folder], ['Default', 2, 'books']);
+  await assert.rejects(pc.api('DELETE', `/folders/${folder.id}`), { status: 409 });
+  // A copy in the Inbox isn't dropped just because the PDF is also public.
+  const entries = await buildDefaults(def, out), data = path.join(out, 'default-data');
+  assert.deepEqual(entries.map((e) => [e.path, e.pages]), [['Garden.pdf', 1], ['Washer.pdf', 1]]);
+  assert.ok(!fs.readFileSync(path.join(data, 'index.json'), 'utf8').includes('private')); assert.ok(fs.existsSync(path.join(out, 'default', 'Garden.pdf')));
+  const defaults = (list) => ({ entries: list, text: async (h) => JSON.parse(fs.readFileSync(path.join(data, h + '.json'))), thumb: (h) => `/default-data/${h}.webp` });
+  const none = () => { throw new Error('the page should not have to read these'); };
+  const a = await site(t, { defaults: defaults(entries), ask: none }); await a.idle();
+  const w = await a.find('Washer');
+  assert.deepEqual([w.folder, w.pages, w.thumb.ready, w.textState, (await a.lib()).folders.map((f) => f.kind)], ['Default', 1, true, 'done', ['default']]);
+  assert.deepEqual([(await a.api('GET', `/manuals/${w.id}/file`)).url, (await a.api('GET', `/manuals/${w.id}/thumb`)).url], ['/default/Washer.pdf', `/default-data/${entries[1].hash}.webp`]);
+  assert.equal((await a.api('GET', '/search?q=e24'))[0].id, w.id);
+  await a.api('PATCH', `/manuals/${w.id}`, { notes: 'visitor' });
+  const less = await site(t, { db: a.db, defaults: defaults(entries.slice(0, 1)) }); assert.deepEqual((await less.lib()).manuals.map((k) => k.name), ['Garden']);
+  const again = await site(t, { db: a.db, defaults: defaults(entries) }); assert.equal((await again.find('Washer')).notes, 'visitor');
+});

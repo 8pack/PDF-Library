@@ -8,7 +8,7 @@ export const until = async (fn, ms = 30000, what = 'condition') => { const end =
 export async function setup(t, opts = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-test-')), books = path.join(dir, 'books'), shown = [];
   fs.mkdirSync(books);
-  const make = () => createHelper({ dataDir: path.join(dir, 'data'), port: 0, phonePort: 0, pcPort: 0, phoneHost: '127.0.0.1', gameCheckMs: 300, explorer: async (f) => { shown.push(f); }, ...opts });
+  const make = () => createHelper({ dataDir: path.join(dir, 'data'), defaultDir: null, port: 0, phonePort: 0, pcPort: 0, phoneHost: '127.0.0.1', gameCheckMs: 300, explorer: async (f) => { shown.push(f); }, ...opts });
   const x = { dir, books, shown };
   const start = async () => {
     x.h = await make();

@@ -5,11 +5,14 @@
 *.db-wal
 *.log
 *.pdf
+# Except the public ones, which the website shows under Default.
+!/default/**/*.pdf
 *backup*.json
 
 # Made again by npm install and npm run build
 node_modules/
 /dist/
+/dist-web/
 
 # This PC only
 .env
