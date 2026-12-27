@@ -31,7 +31,7 @@ class App {
   settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({}); pcs = $state.raw({});
   route = $state.raw({ page: 'library' });
   waiting = $state(false); failed = $state(false); backupDue = $state(savedAt()); // Website only.
-  toast = $state.raw(null); dropped = $state.raw(null);
+  toast = $state.raw(null); dropped = $state.raw(null); asking = $state.raw(null); // asking: PDFs about to go into Default or out of it.
   // Kept here so they are still in place after closing the viewer.
   q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; multi = $state(false); scroll = 0;
 
@@ -42,6 +42,9 @@ class App {
   cut = $derived(web ? this.folders.filter((f) => f.offline && f.kind === 'folder') : []);
   /** Tags and notes exist only in this browser, so ask for a backup now and then. */
   remind = $derived(!!web && Date.now() > this.backupDue && this.manuals.some((m) => m.tags.length || m.notes || m.brand || m.model || m.device || m.warranty || m.saved.length));
+  /** The public Default folder, on the PC where it can be changed. */
+  pub = $derived(web || viewing ? null : this.folders.find((f) => f.kind === 'default') ?? null);
+  isPublic(m) { return !!this.pub && m.folderIds.includes(this.pub.id); }
   inherited(m) { return [...new Set(m.folderIds.flatMap((f) => this.folderTags.get(f) ?? []))]; }
   allTags(m) { return [...new Set([...m.tags, ...this.inherited(m)])].map((t) => this.tagById.get(t)).filter(Boolean); }
 
@@ -176,8 +179,17 @@ class App {
   }
   /** what: a path for the helper, or what the browser's folder window returned. */
   async addFolder(what) { return this.try(async () => { web?.persist(); const r = await api('POST', '/folders', web ? what : { path: what }); this.say('Folder added. Its manuals appear as they are found.'); this.refresh(); return r; }); }
-  /** PC only: copies a manual, or uploads PDFs, into the public Default folder. */
-  toDefault(id) { return this.try(async () => { const m = await api('POST', `/manuals/${id}/default`, {}); await this.load(); this.say(`“${m.name}” is in Default. To make it public, open Default and press Commit to website.`); return m; }); }
+  /** PC only: puts manuals in the public Default folder, or takes them out. */
+  setDefault(ids, on) {
+    return this.try(async () => {
+      const r = await api('POST', '/manuals/default', { ids, on }), n = r.done.length, name = n === 1 && this.byId.get(r.done[0])?.name, what = name ? `“${name}”` : plural(n, 'PDF');
+      await this.load();
+      if (!on) this.picked = new Set();
+      if (r.failed.length) return this.say(`${n ? `${what} done. ` : ''}“${r.failed[0].name}”${r.failed.length > 1 ? ` and ${r.failed.length - 1} more` : ''} couldn’t be ${on ? 'added' : 'removed'}: ${r.failed[0].error}`);
+      this.say(on ? `${what} added to Default. To make ${n === 1 ? 'it' : 'them'} public, open Default and press Commit to website.` : `${what} removed from Default.${r.kept.length < n ? (n === 1 ? ' No original could be found, so your library has no copy to open.' : ` ${n - r.kept.length} of them had no original that could be found.`) : ''}`, !on && r.kept.length === n ? () => this.setDefault(r.kept, true) : undefined);
+    });
+  }
+  /** PC only: uploads PDFs into the Default folder. */
   async addToDefault(files) {
     let n = 0, wrong;
     for (const f of files) try { this.say(`Adding “${f.name}”…`); await this.send('/default', f); n++; } catch (e) { wrong = e.message; }

@@ -6,6 +6,7 @@
   import Settings from './components/Settings.svelte';
   import FirstRun from './components/FirstRun.svelte';
   import FolderInput from './components/FolderInput.svelte';
+  import DefaultDialog from './components/DefaultDialog.svelte';
 
   let dragging = $state(false), folderPath = $state(''), busy = $state(false);
   function route() {
@@ -55,6 +56,7 @@
     <div class="row"><button class="primary" disabled={!folderPath.trim() || busy}>Add folder</button>{@render keep()}</div>{/if}
   </form>
 {/if}
+{#if app.asking && app.pub}<DefaultDialog />{/if}
 {#if app.toast}
   <div class="toast rise" role="status"><span>{app.toast.msg}</span>{#if app.toast.undo}<button onclick={undo}>Undo</button>{/if}<button onclick={() => (app.toast = null)} aria-label="Dismiss">×</button></div>
 {/if}

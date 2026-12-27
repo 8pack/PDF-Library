@@ -8,14 +8,22 @@ const PDFS = ':(glob,icase)**/*.pdf', BRANCH = 'main', LIVE = `refs/remotes/orig
 const LIMIT = 100 * 1024 * 1024; // GitHub refuses larger files.
 const stop = (message, status = 409) => fail(status, message);
 
+/** Git's installer can leave it off the list of programs that Windows finds by name, so look where it is usually installed too. */
+export function findGit(env = process.env) {
+  const places = [...(env.PATH ?? env.Path ?? '').split(path.delimiter), ...[env.ProgramFiles, env.ProgramW6432, env['ProgramFiles(x86)'], env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs')].filter(Boolean).map((p) => path.join(p, 'Git', 'cmd'))];
+  return places.filter(Boolean).map((p) => path.join(p, process.platform === 'win32' ? 'git.exe' : 'git')).find((f) => fs.existsSync(f)) ?? null;
+}
+
 export class Publisher {
   constructor(dir) { this.dir = dir; this.busy = false; }
 
   git(args, timeout = 30000) {
+    const exe = findGit();
+    if (!exe) return Promise.reject(Object.assign(new Error('Git was not found'), { code: 'ENOENT' }));
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
     for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k];
     return new Promise((resolve, reject) => {
-      const p = execFile('git', args, { cwd: this.dir, env, timeout, windowsHide: true, maxBuffer: 32 << 20 }, (e, out, err) => (e ? reject(Object.assign(e, { said: String(err) })) : resolve(out)));
+      const p = execFile(exe, args, { cwd: this.dir, env, timeout, windowsHide: true, maxBuffer: 32 << 20 }, (e, out, err) => (e ? reject(Object.assign(e, { said: String(err) })) : resolve(out)));
       p.stdin?.end();
     });
   }
@@ -24,7 +32,7 @@ export class Publisher {
   async changes() {
     const none = { added: [], changed: [], removed: [], unsent: false, blocked: null };
     let prefix;
-    try { prefix = (await this.git(['rev-parse', '--show-prefix'])).trim(); } catch (e) { return { ...none, blocked: e.code === 'ENOENT' ? 'Git isn’t installed on this PC.' : 'This copy of the project isn’t connected to GitHub.' }; }
+    try { prefix = (await this.git(['rev-parse', '--show-prefix'])).trim(); } catch (e) { return { ...none, blocked: e.code === 'ENOENT' ? 'Git can’t be found on this PC. Install it from git-scm.com, then try again.' : 'This copy of the project isn’t connected to GitHub.' }; }
     if (!prefix) return { ...none, blocked: 'The Default folder isn’t inside the project.' };
     const out = { ...none, added: [], changed: [], removed: [] };
     // Compared with the last commit, whether or not the files have been staged.

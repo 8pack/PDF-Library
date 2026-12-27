@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { message } from '../helper/publish.js';
+import { findGit, message } from '../helper/publish.js';
 import { makePdf } from './pdfs.js';
 import { setup } from './util.js';
 
@@ -60,6 +60,12 @@ test('Commit to website stops for another branch, other commits and newer change
   x.git(['push', '-q']); const other = path.join(x.tmp, 'other'); x.git(['clone', '-q', x.hub, other], x.tmp);
   x.git(['-c', 'user.name=O', '-c', 'user.email=o@example.com', 'commit', '-q', '--allow-empty', '-m', 'newer'], other); x.git(['push', '-q'], other);
   await assert.rejects(x.publish(), { status: 409, message: /newer changes/ }); assert.equal(head(), was); assert.deepEqual(x.live(), []);
+});
+test('Git is found even when Windows doesn’t list it', { skip: process.platform !== 'win32' }, () => {
+  const { ProgramFiles, LOCALAPPDATA } = process.env;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-git-')), exe = path.join(tmp, 'Git', 'cmd', 'git.exe');
+  fs.mkdirSync(path.dirname(exe), { recursive: true }); fs.writeFileSync(exe, '');
+  try { assert.equal(findGit({ PATH: 'C:\\Windows', ProgramFiles: tmp }), exe); assert.equal(findGit({ PATH: 'C:\\Windows' }), null); assert.ok(findGit({ PATH: process.env.PATH, ProgramFiles, LOCALAPPDATA })); } finally { fs.rmSync(tmp, { recursive: true }); }
 });
 test('Commit to website: no repository, other websites and the message', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-nogit-')); t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

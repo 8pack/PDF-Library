@@ -5,6 +5,7 @@
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
   import AddTag from './AddTag.svelte';
+  import DefaultButtons from './DefaultButtons.svelte';
   import Publish from './Publish.svelte';
   import Sidebar from './Sidebar.svelte';
   import Details from './Details.svelte';
@@ -76,13 +77,13 @@
     if (!app.picked.has(m.id)) app.picked = new Set([m.id]);
     app.sel = m.id;
     const r = e.currentTarget.getBoundingClientRect(), x = e.clientX || r.left + 20, y = e.clientY || r.top + 20; // The menu key has no pointer position.
-    menu = { m, ids: [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - 330)) };
+    menu = { m, ids: [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - 400)) };
     tick().then(() => document.querySelector('[role=menu] button')?.focus());
   }
   const act = (fn) => () => { const m = menu; menu = null; fn(m); };
 
   function keys(e) {
-    if (app.route.page !== 'library' || app.dropped) return;
+    if (app.route.page !== 'library' || app.dropped || app.asking) return;
     const field = e.target.closest?.('input, select, textarea');
     if (e.key === 'Escape') { if (menu) menu = null; else if (field) field.blur(); else clear(); return; }
     if (field || menu) return;
@@ -128,7 +129,7 @@
       <label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
       <label><input type="checkbox" checked={app.settings.group} onchange={(e) => app.set({ group: e.target.checked })}> Group by device</label>
       {#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}</div>
-    {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" />{/if}</div>{/if}
+    {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><DefaultButtons items={picked} />{/if}</div>{/if}
 
     {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : app.manuals.length ? 'No manuals found' : app.status?.busy ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p>{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}</div>{/if}
 
@@ -165,6 +166,7 @@
     <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
     {#if !web}<button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>{/if}
+    <DefaultButtons items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} role="menuitem" onask={() => (menu = null)} />
   </div>
 {/if}
 
@@ -187,6 +189,6 @@
   .rows .card { flex-direction: row; padding: 10px 44px 10px 12px; contain-intrinsic-size: auto 50px; } .rows .body { flex: 1; width: auto; flex-direction: row; padding: 0; text-align: left; } .rows .thumb { border-radius: 4px; } .rows .chips { padding: 0; margin: 0; max-width: 50%; justify-content: flex-end; }
   table { width: 100%; border-collapse: collapse; } td, th { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; } tr.sel { background: var(--sel); } td .name { text-align: left; user-select: none; }
   .hit { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-align: left; background: var(--card); border-color: var(--line); } #inside { scroll-margin-top: 70px; margin-top: 8px; }
-  [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 320px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 390px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   [role=menuitem] { text-align: left; border: 0; background: none; } [role=menuitem]:hover:not(:disabled) { background: var(--active); } details { padding: 0 12px; } details .row { padding-bottom: 8px; }
 </style>

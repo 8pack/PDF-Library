@@ -11,7 +11,8 @@
 </script>
 <svelte:window onkeydown={(e) => { if (e.key === 'Escape') look = false; }} />
 <nav>
-  <strong style="font-size:17px">Personal PDF Library</strong>
+  <div class="row" style="flex-wrap:nowrap"><strong class="grow" style="font-size:17px">Personal PDF Library</strong>
+    <a class="gear" href={viewing ? '#/settings/look' : '#/settings/folders'} aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PATH.gear} /></svg></a></div>
   <span class="cap">Folders</span>
   <div class="places">
     {#each places as p (p.key)}<button class="nav" aria-pressed={app.nav === p.key} onclick={() => (app.nav = p.key)}><span class="grow break">{p.label}</span><span class="muted">{p.n}</span></button>{/each}
@@ -25,7 +26,7 @@
     <Jobs />
     {#if look}<button class="backdrop" aria-label="Close appearance" onclick={() => (look = false)}></button><div class="look rise" role="dialog" aria-label="Appearance"><Look compact /></div>{/if}
     <div class="row" style="flex-wrap:nowrap"><button class="row grow" onclick={() => (look = !look)} aria-expanded={look} style="flex-wrap:nowrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d={PATH.look} /></svg>Appearance</button>
-      <a class="gear" href="#/settings/look" aria-label="Settings" title="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d={PATH.gear} /></svg></a></div>
+      <a class="gear" style="margin:0" href="#/settings/look" aria-label="Appearance settings" title="Appearance settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d={PATH.tune} /></svg></a></div>
   </div>
 </nav>
 <style>
@@ -34,6 +35,6 @@
   .foot { margin-top: auto; position: sticky; bottom: 0; z-index: 23; display: flex; flex-direction: column; gap: 10px; padding: 10px 0 14px; background: var(--panel); }
   .remind { display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   .look { position: absolute; bottom: calc(100% - 4px); left: 0; right: 0; z-index: 22; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--card); border: 1px solid var(--ctlline); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.4); }
-  .gear { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; }
+  .gear { flex: none; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: -8px -8px -8px 0; border-radius: 8px; }
   :global([data-shape=pill]) nav { border-radius: 0 28px 28px 0; }
 </style>

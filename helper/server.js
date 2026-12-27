@@ -78,9 +78,30 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     const file = freeName(folder.path, path.basename(m.path));
     await fsp.copyFile(m.path, file, fs.constants.COPYFILE_EXCL);
     placeFile(store, id, folder.id, file, await fsp.stat(file));
-    emit('library');
     return store.manual(id);
   }
+
+  /** Deletes a PDF from the Default folder, whether or not there is another copy. Returns true when the library still has one that can be opened. */
+  async function takeFromDefault(id) {
+    const folder = defaultFolder();
+    manualId(id);
+    for (const l of store.all('SELECT id, path FROM locations WHERE manual_id = ? AND folder_id = ?', id, folder.id)) { await fsp.rm(l.path, { force: true }); store.run('DELETE FROM locations WHERE id = ?', l.id); }
+    // An original that has gone since the last scan shows as missing straight away. One on an unplugged drive is left alone.
+    for (const l of store.all('SELECT l.id, l.path, f.path folder FROM locations l JOIN folders f ON f.id = l.folder_id WHERE l.manual_id = ? AND l.present = 1', id)) if (!fs.existsSync(l.path) && await reachable(l.folder)) store.run('UPDATE locations SET present = 0 WHERE id = ?', l.id);
+    return store.manual(id)?.state === 'ok';
+  }
+  let sorting = Promise.resolve(); // One change to the Default folder at a time.
+  const setDefault = (list, on) => (sorting = sorting.catch(() => {}).then(async () => {
+    const out = { done: [], kept: [], failed: [] }; // kept: removed from Default, with a copy still in the library.
+    for (const id of new Set(list)) {
+      try { if (on) await copyToDefault(id); else if (await takeFromDefault(id)) out.kept.push(id); out.done.push(id); } catch (e) {
+        if (!e.status) console.error('Default folder:', e);
+        out.failed.push({ name: store.manual(id)?.name ?? 'A PDF', error: e.status ? e.message : 'The file couldn’t be changed. It may be open in another program.' });
+      }
+    }
+    emit('library'); jobs.kick();
+    return out;
+  }));
 
   async function receive(req, rawName, target = null) {
     // A browser hides where a dropped file came from, so keep a copy until its folder is added.
@@ -158,7 +179,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     ['POST', /^\/api\/rescan$/, async () => (await Promise.all(store.all('SELECT id FROM folders').map((f) => jobs.scan(f.id)))).filter(Boolean)],
     ['POST', /^\/api\/inbox$/, async ({ req, url }) => { const r = await receive(req, url.searchParams.get('name')); emit('library'); jobs.kick(); return r; }],
     ['POST', /^\/api\/default$/, async ({ req, url }) => { const r = await receive(req, url.searchParams.get('name'), defaultFolder()); emit('library'); jobs.kick(); return r; }],
-    ['POST', /^\/api\/manuals\/(\d+)\/default$/, async ({ req, id }) => { await readJson(req); return copyToDefault(id); }],
+    ['POST', /^\/api\/manuals\/default$/, async ({ req }) => { const b = await readJson(req); if (!Array.isArray(b.ids) || !b.ids.length || !b.ids.every(Number.isInteger) || typeof b.on !== 'boolean') throw fail(400, 'Choose at least one PDF.'); return setDefault(b.ids, b.on); }],
     ['GET', /^\/api\/default\/changes$/, () => need(publisher, 'There is no Default folder here.').changes()],
     ['POST', /^\/api\/default\/publish$/, async ({ req }) => { await readJson(req); return need(publisher, 'There is no Default folder here.').publish(); }],
     ['PATCH', /^\/api\/settings$/, async ({ req }) => changeSettings(await readJson(req))],

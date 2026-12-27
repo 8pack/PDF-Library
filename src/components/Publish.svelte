@@ -20,4 +20,4 @@
     <span class="grow muted" role="status">{sending ? 'Large PDFs can take a few minutes.' : state.blocked ? state.blocked : count ? `${plural(count, 'change')} ready. Anyone can see and download what you add.` : state.unsent ? 'The last change hasn’t reached GitHub yet.' : 'No changes to send.'}</span></div>
   {#if all.length}<ul>{#each all.slice(0, 8) as [w, f] (w + f)}<li class="break">{w} {f}</li>{/each}{#if all.length > 8}<li>and {all.length - 8} more</li>{/if}</ul>{/if}
 </div>{/if}
-<style>.publish { flex-basis: 100%; gap: 6px; } ul { margin: 0; padding-left: 20px; }</style>
+<style>.publish { flex: none; width: 100%; gap: 6px; } ul { margin: 0; padding-left: 20px; }</style>

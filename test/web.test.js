@@ -132,7 +132,7 @@ test('the Default folder: added to on the PC, built into the website, and taken 
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const pc = await setup(t, { defaultDir: def }); pc.put('Washer.pdf', makePdf([ERROR])); await pc.add();
   const m = await pc.find('Washer'); await pc.api('PATCH', `/manuals/${m.id}`, { notes: 'private note' });
-  await pc.api('POST', `/manuals/${m.id}/default`, {}); await pc.api('POST', `/manuals/${m.id}/default`, {});
+  const share = (ids, on) => pc.api('POST', '/manuals/default', { ids, on }); await share([m.id], true); await share([m.id], true);
   assert.deepEqual(fs.readdirSync(def), ['Washer.pdf'], 'copied once'); assert.ok(fs.existsSync(path.join(pc.books, 'Washer.pdf')), 'the original stays');
   const up = (name, body) => fetch(`${pc.url}/api/default?name=${name}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body });
   assert.equal((await up('Garden.pdf', makePdf(['Mowing the lawn in spring and autumn']))).status, 200); assert.equal((await up('No.pdf', 'hello')).status, 400);
@@ -154,4 +154,21 @@ test('the Default folder: added to on the PC, built into the website, and taken 
   await a.api('PATCH', `/manuals/${w.id}`, { notes: 'visitor' });
   const less = await site(t, { db: a.db, defaults: defaults(entries.slice(0, 1)) }); assert.deepEqual((await less.lib()).manuals.map((k) => k.name), ['Garden']);
   const again = await site(t, { db: a.db, defaults: defaults(entries) }); assert.equal((await again.find('Washer')).notes, 'visitor');
+});
+
+test('taking PDFs out of Default deletes the copy there and goes back to the original if there is one', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-default-')), def = path.join(tmp, 'default'); t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const pc = await setup(t, { defaultDir: def }), set = (ids, on) => pc.api('POST', '/manuals/default', { ids, on }), files = () => fs.readdirSync(def).sort();
+  for (const n of ['A', 'B']) pc.put(n + '.pdf', makePdf(['Manual ' + n])); await pc.add();
+  fs.writeFileSync(path.join(def, 'Only.pdf'), makePdf(['Only here'])); await pc.rescan();
+  const [a, b, only] = await Promise.all(['A', 'B', 'Only'].map(pc.find)), tag = (await pc.api('POST', '/tags', { name: 'car' })).id;
+  await pc.api('POST', '/manuals/bulk', { ids: [a.id, only.id], add: [tag] });
+  assert.deepEqual((await set([a.id, b.id], true)).done, [a.id, b.id]); assert.deepEqual(files(), ['A.pdf', 'B.pdf', 'Only.pdf']);
+  fs.rmSync(path.join(pc.books, 'B.pdf')); // Its original is gone.
+  assert.deepEqual(await set([a.id, b.id, only.id], false), { done: [a.id, b.id, only.id], kept: [a.id], failed: [] });
+  assert.deepEqual(files(), []); assert.ok(!fs.existsSync(path.join(pc.dir, 'data', 'Inbox')));
+  const now = await pc.find('A'); assert.deepEqual([now.path, now.copies, now.folder, now.state, now.tags], [path.join(pc.books, 'A.pdf'), [], 'books', 'ok', [tag]]); assert.ok(fs.existsSync(now.path));
+  assert.equal((await pc.find('B')).state, 'missing'); assert.equal(await pc.find('Only'), undefined);
+  fs.writeFileSync(path.join(def, 'Only.pdf'), makePdf(['Only here'])); await pc.rescan(); assert.deepEqual((await pc.find('Only')).tags, [tag], 'its tags come back with it');
+  for (const bad of [{ ids: [], on: true }, { ids: [a.id] }, { ids: ['1'], on: false }]) await assert.rejects(pc.api('POST', '/manuals/default', bad), { status: 400 });
 });
