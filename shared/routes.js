@@ -18,7 +18,10 @@ export function libraryRoutes({ store, emit, kick }) {
     ['POST', /^\/api\/manuals\/bulk$/, ({ body: b }) => {
       const list = ids(b.ids);
       store.tagManuals(list, { add: tagIds(b.add), remove: ids(b.remove) });
-      if (typeof b.favourite === 'boolean') store.tx(() => { for (const i of list) store.updateManual(i, { favourite: b.favourite }); });
+      const all = {}; // The same for each of them.
+      if (typeof b.favourite === 'boolean') all.favourite = b.favourite;
+      if (typeof b.device === 'string') all.device = b.device.trim();
+      if (Object.keys(all).length) store.tx(() => { for (const i of list) store.updateManual(i, all); });
       emit('library');
       return { tags: store.tags(), manuals: list.map((i) => store.manual(i)).filter(Boolean) };
     }],

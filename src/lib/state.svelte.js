@@ -160,6 +160,12 @@ class App {
   update(id, patch) { return this.try(async () => this.patch(await api('PATCH', '/manuals/' + id, patch))); }
   favourite(ids, on) { this.manuals = this.manuals.map((m) => (ids.includes(m.id) ? { ...m, favourite: on } : m)); return this.try(() => api('POST', '/manuals/bulk', { ids, favourite: on })); }
   async tag(ids, change) { return this.try(async () => { const r = await api('POST', '/manuals/bulk', { ids, ...change }); this.tags = r.tags; const by = new Map(r.manuals.map((m) => [m.id, m])); this.manuals = this.manuals.map((m) => by.get(m.id) ?? m); return r; }); }
+  /** Sets the device on several PDFs. Undo gives each its own back. */
+  async setDevice(ids, device) {
+    const old = Map.groupBy(ids.map((i) => this.byId.get(i)).filter((m) => m && m.device !== device), (m) => m.device), n = [...old.values()].flat().length;
+    if (!n || !(await this.tag([...old.values()].flat().map((m) => m.id), { device }))) return;
+    this.say(device ? `Device set to “${device}” on ${plural(n, 'PDF')}` : `Device cleared on ${plural(n, 'PDF')}`, async () => { for (const [was, list] of old) await this.tag(list.map((m) => m.id), { device: was }); });
+  }
   /** Finds or makes a tag from { name, color, recolour } and returns its id. */
   makeTag(t) { return this.try(async () => { const like = sameTag(this.siteTags, t.name), r = await saveTag(api, this.tags, like && (t.color ?? 7) === 7 ? { ...t, color: like.color } : t); this.tags = r.tags; return r.id; }); }
   async tagNew(ids, t) { const id = await this.makeTag(t); if (id) return this.tag(ids, { add: [id] }); }

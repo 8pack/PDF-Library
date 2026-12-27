@@ -7,6 +7,7 @@
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
   import AddTag from './AddTag.svelte';
+  import BulkDevice from './BulkDevice.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
   import Publish from './Publish.svelte';
   import Sidebar from './Sidebar.svelte';
@@ -140,7 +141,7 @@
       <label><input type="checkbox" checked={app.settings.group} onchange={(e) => app.set({ group: e.target.checked, folders: false })}> Group by device</label>
       <label><input type="checkbox" checked={app.settings.folders} onchange={(e) => app.set({ folders: e.target.checked, group: false })}> Group by folder</label>
       {#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}</div>
-    {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><DefaultButtons items={picked} />{/if}</div>{/if}
+    {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><BulkDevice items={picked} /><DefaultButtons items={picked} />{/if}</div>{/if}
 
     {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : app.manuals.length ? 'No manuals found' : app.status?.busy ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p>{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}</div>{/if}
 
@@ -176,6 +177,7 @@
     <button role="menuitem" onclick={act((m) => app.open(m.m))}>Open</button>
     <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
+    <details><summary>Set device</summary><div class="row"><BulkDevice items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} ondone={() => (menu = null)} /></div></details>
     {#if !web}<button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>{/if}
     <DefaultButtons items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} role="menuitem" onask={() => (menu = null)} />
   </div>

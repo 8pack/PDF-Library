@@ -4,6 +4,7 @@
   import { warranty } from '../lib/filter.js';
   import { uploadPicture } from '../lib/upload.js';
   import AddTag from './AddTag.svelte';
+  import BulkDevice from './BulkDevice.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
   import Field from './Field.svelte';
   import TagIcon from './TagIcon.svelte';
@@ -24,6 +25,7 @@
       <span class="cap">Shared tags</span><div class="row">{#each shared as t (t.id)}<button class="chip" style={tint(t)} onclick={() => app.untag(ids, t.id)}>{t.name} ×</button>{:else}<span class="muted">None</span>{/each}</div>
       <span class="cap">Add to all</span><div class="row">{#each app.tags.filter((t) => !shared.includes(t)) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => app.tag(ids, { add: [t.id] })}>+ {t.name}</button>{/each}</div>
       <AddTag onadd={(t) => app.tagNew(ids, t)} placeholder="New tag + Enter" />
+      <span class="cap">Device for all</span><BulkDevice items={picked} />
       <button onclick={() => app.favourite(ids, true)}>★ Favourite all</button>
       <DefaultButtons items={picked} />
     {/if}

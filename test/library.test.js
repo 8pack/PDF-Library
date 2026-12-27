@@ -140,6 +140,17 @@ test('a dropped PDF goes to the Inbox and leaves it when its folder is added', a
   assert.deepEqual([manuals.length, manuals[0].folder, manuals[0].notes], [1, 'Garden', 'blade']);
 });
 
+test('the device can be set on several PDFs at once', async (t) => {
+  const x = await setup(t);
+  for (const n of ['A', 'B', 'C']) x.put(n + '.pdf', pdf(n));
+  await x.add(x.books); const [a, b, c] = [await x.find('A'), await x.find('B'), await x.find('C')];
+  await x.api('PATCH', '/manuals/' + a.id, { notes: 'keep', device: 'Old', favourite: true }); await x.api('PATCH', '/manuals/' + c.id, { device: 'Other' });
+  const r = await x.api('POST', '/manuals/bulk', { ids: [a.id, b.id], device: '  Kettle ' });
+  assert.deepEqual(r.manuals.map((m) => [m.device, m.notes, m.favourite]), [['Kettle', 'keep', true], ['Kettle', '', false]]);
+  assert.equal((await x.find('C')).device, 'Other');
+  await x.api('POST', '/manuals/bulk', { ids: [a.id], add: ['tag'] }); assert.equal((await x.find('A')).device, 'Kettle', 'tagging leaves it alone');
+  await x.api('POST', '/manuals/bulk', { ids: [a.id, b.id], device: '' }); assert.equal((await x.find('B')).device, '');
+});
 test('tags: folder tags, rename, delete and undo', async (t) => {
   const x = await setup(t);
   x.put('A.pdf', pdf('A'));
