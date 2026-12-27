@@ -2,14 +2,19 @@
   "note": "Made by the app. These tags are public and read-only on the website.",
   "tags": [
     {
+      "name": "Baby",
+      "color": "#1a52b0",
+      "icon": "Kids"
+    },
+    {
       "name": "Game",
       "color": 4,
       "icon": "Gaming"
     },
     {
       "name": "K3VE",
-      "color": 6,
-      "icon": "None"
+      "color": "#b3201f",
+      "icon": "Car"
     },
     {
       "name": "Manual",
@@ -23,15 +28,25 @@
     },
     {
       "name": "Vehicle",
-      "color": 5,
+      "color": 0,
       "icon": "Car"
     }
   ],
   "files": {
+    "Comfycubs Baby Wrap Carrier Instruction Manual.pdf": [
+      "Baby",
+      "Manual"
+    ],
+    "Frida Baby 4-in-1 Grow With Me Bath Tub - Quick Setup Guide.pdf": [
+      "Baby",
+      "Manual"
+    ],
     "Graco Modes Pramette 3-in-1 Stroller Redmond USA-NWL0000995243J.pdf": [
+      "Baby",
       "Manual"
     ],
     "Graco Turn2Me 3-in-1 Car Seat - Instruction Manual.pdf": [
+      "Baby",
       "Manual"
     ],
     "Herd-Mentality-Resized.pdf": [
@@ -39,12 +54,17 @@
       "Manual"
     ],
     "Infantino Flip 4-in-1 Convertible Carrier Instruction Manual V14.pdf": [
+      "Baby",
       "Manual"
     ],
     "Section EM - Engine Mechanical.pdf": [
       "K3VE",
       "Terios",
       "Vehicle"
+    ],
+    "Semphis C968 3-in-1 Bedside Sleeper Bassinet - Care & Instructions.pdf": [
+      "Baby",
+      "Manual"
     ]
   }
 }
