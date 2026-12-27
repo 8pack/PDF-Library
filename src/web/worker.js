@@ -22,7 +22,7 @@ function ask(op, args) {
 }
 async function loadDefaults() {
   const get = async (p) => { const r = await fetch('/default-data/' + p); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.json(); };
-  try { return { entries: await get('index.json'), text: (hash) => get(hash + '.json'), thumb: (hash) => `/default-data/${hash}.webp` }; } catch (e) { console.error('The Default PDFs could not be loaded:', e); return null; }
+  try { return { entries: await get('index.json'), tags: await get('tags.json').catch(() => []), text: (hash) => get(hash + '.json'), thumb: (hash) => `/default-data/${hash}.webp` }; } catch (e) { console.error('The Default PDFs could not be loaded:', e); return null; }
 }
 async function start() {
   const root = await navigator.storage.getDirectory(); // Fails in a private window in some browsers.

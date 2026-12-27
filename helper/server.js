@@ -11,7 +11,7 @@ import { Jobs } from './jobs.js';
 import { Phone, hashPin } from './phone.js';
 import { runningPrograms } from './games.js';
 import { pickFolder } from './picker.js';
-import { Publisher } from './publish.js';
+import { Publisher, tagFile } from './publish.js';
 import { checkFolders, createManual, hashFile, isInside, placeFile, reachable } from './scan.js';
 import { fail, libraryRoutes, need } from '../shared/routes.js';
 import { body, headers, json, readJson, sendAsset, sendManual, sendStatic, sendThumb } from './http.js';
@@ -31,7 +31,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   await fsp.rm(tmpDir, { recursive: true, force: true }); // Only holds uploads that were cut off.
 
   const library = async () => ({ folders: store.folders(), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), phone: phone.info(), pcs: pcs.info() });
-  const publisher = defaultDir ? new Publisher(defaultDir) : null;
+  const publisher = defaultDir ? new Publisher(defaultDir, defaultTags) : null;
   let picking = null; // Set while the folder window is open.
   let leaving = false; // Set once a stop or restart has begun.
   const startId = randomUUID(); // Lets the page tell a restarted helper from the one it replaced.
@@ -89,6 +89,18 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     // An original that has gone since the last scan shows as missing straight away. One on an unplugged drive is left alone.
     for (const l of store.all('SELECT l.id, l.path, f.path folder FROM locations l JOIN folders f ON f.id = l.folder_id WHERE l.manual_id = ? AND l.present = 1', id)) if (!fs.existsSync(l.path) && await reachable(l.folder)) store.run('UPDATE locations SET present = 0 WHERE id = ?', l.id);
     return store.manual(id)?.state === 'ok';
+  }
+  /** The tags shown on each Default PDF, its own and those from its folders, for the website. */
+  function defaultTags() {
+    const folders = store.folders(), pub = folders.find((f) => f.kind === 'default'), all = new Map(store.tags().map((t) => [t.id, t])), used = new Set(), files = {};
+    const inherited = new Map(folders.map((f) => [f.id, f.tags]));
+    for (const l of store.all('SELECT manual_id, path FROM locations WHERE folder_id = ? AND present = 1 ORDER BY path', pub?.id ?? 0)) {
+      const m = store.manual(l.manual_id), tags = [...new Set([...m.tags, ...m.folderIds.flatMap((f) => inherited.get(f) ?? [])])].map((t) => all.get(t)).filter(Boolean);
+      for (const t of tags) used.add(t);
+      if (tags.length) files[path.relative(pub.path, l.path).split(path.sep).join('/')] = tags.map((t) => t.name).sort();
+    }
+    const image = (t) => { const a = t.asset && store.asset(t.asset); return a && a.data.length <= 100 * 1024 ? { image: `data:${a.mime};base64,${Buffer.from(a.data).toString('base64')}` } : {}; };
+    return tagFile([...used].sort((a, b) => (a.name < b.name ? -1 : 1)).map((t) => ({ name: t.name, color: t.color, icon: t.icon, ...image(t) })), files);
   }
   let sorting = Promise.resolve(); // One change to the Default folder at a time.
   const setDefault = (list, on) => (sorting = sorting.catch(() => {}).then(async () => {

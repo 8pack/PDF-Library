@@ -19,7 +19,7 @@
     {#if !viewing}<a class="nav" href="#/settings/folders">+ Manage folders</a>{/if}
   </div>
   <span class="cap">Filter by tag</span>
-  <div class="row">{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} />{t.name}</button>{:else}<span class="muted">{viewing ? 'No tags yet.' : 'Tags you add show up here.'}</span>{/each}</div>
+  <div class="row">{#each app.allKnown as t (t.id)}<button class="chip" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} />{t.name}</button>{:else}<span class="muted">{viewing ? 'No tags yet.' : 'Tags you add show up here.'}</span>{/each}</div>
   {#if viewing}<span class="muted">View only. Changes are made on the main PC.</span>{:else}<a href="#/settings/tags">Edit tags and icons</a>{/if}
   <div class="foot">
     {#if app.remind}<div class="remind"><span>Your tags and notes are kept only in this browser.</span><div class="row"><button onclick={() => app.exportBackup()}>Export backup</button><button class="plain" onclick={() => app.later(7)}>Later</button></div></div>{/if}

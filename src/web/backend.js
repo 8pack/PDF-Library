@@ -7,7 +7,7 @@ import { defaultSource, handleSource, isInside, key, listSource, sha256 } from '
 /**
  * db: see shared/library.js. emit(event, data): tells the page. ask(op, args): has the page read a PDF.
  * handles: get(id), put(id, handle), delete(id) for remembered folders. inbox: a folder handle inside the browser.
- * defaults: { entries, text(hash), thumb(hash) } made when the site was built, or null when they couldn't be loaded.
+ * defaults: { entries, tags, text(hash), thumb(hash) } made when the site was built, or null when they couldn't be loaded.
  */
 export async function createBackend({ db, emit, ask, handles, inbox, defaults }) {
   const store = new Library(db), sources = new Map(), removed = new Map();
@@ -152,6 +152,13 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     },
   };
 
+  /** The website's own tags on the Default PDFs. They live outside the visitor's library, so nothing here can change them. */
+  function fixedTags() {
+    const by = new Map((defaults?.entries ?? []).map((e) => [e.path, e.tags ?? []])), manuals = {};
+    for (const l of store.all('SELECT l.manual_id id, l.path, f.path root FROM locations l JOIN folders f ON f.id = l.folder_id WHERE f.kind = \'default\' AND l.present = 1')) { const names = by.get(l.path.slice(l.root.length + 1)); if (names?.length) manuals[l.id] = names; }
+    return { tags: defaults?.tags ?? [], manuals };
+  }
+
   // ---- requests
   const { manualId, tagIds, routes: shared } = libraryRoutes({ store, emit, kick: () => jobs.kick() });
   const SETTINGS = { string: ['theme', 'border', 'view', 'sort'], boolean: ['group', 'leftOpen', 'rightOpen', 'pauseHidden', 'paused'] };
@@ -159,7 +166,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     ...shared,
     ['GET', /^\/api\/library$/, async () => {
       await checkFolders();
-      return { folders: store.folders().filter((f) => f.kind === 'folder' || f.count), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status() };
+      return { folders: store.folders().filter((f) => f.kind === 'folder' || f.count), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), fixed: fixedTags() };
     }],
     ['POST', /^\/api\/folders$/, ({ body }) => addFolder(body)],
     ['GET', /^\/api\/folders\/(\d+)\/handle$/, ({ id }) => sources.get(id)?.handle ?? null],

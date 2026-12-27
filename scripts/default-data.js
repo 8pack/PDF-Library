@@ -8,6 +8,7 @@ export async function buildDefaults(from, out) {
   const files = path.join(out, 'default'), data = path.join(out, 'default-data'), index = [];
   fs.mkdirSync(data, { recursive: true });
   const list = fs.existsSync(from) ? fs.readdirSync(from, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.pdf$/i.test(e.name)).map((e) => path.join(e.parentPath, e.name)).sort() : [];
+  const tagFile = path.join(from, 'tags.json'), tagged = fs.existsSync(tagFile) ? JSON.parse(fs.readFileSync(tagFile, 'utf8')) : { tags: [], files: {} };
   const w = list.length ? fork(path.join(import.meta.dirname, '..', 'helper', 'worker.js'), { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] }) : null;
   let seq = 0;
   const ask = (op, args) => new Promise((resolve, reject) => {
@@ -17,7 +18,7 @@ export async function buildDefaults(from, out) {
   });
   try {
     for (const file of list) {
-      const rel = path.relative(from, file).split(path.sep).join('/'), hash = await hashFile(file), entry = { path: rel, size: fs.statSync(file).size, hash, pages: null };
+      const rel = path.relative(from, file).split(path.sep).join('/'), hash = await hashFile(file), entry = { path: rel, size: fs.statSync(file).size, hash, pages: null, tags: tagged.files[rel] ?? [] };
       const to = path.join(files, rel);
       fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(file, to);
       const opened = await ask('open', { file, hash });
@@ -30,6 +31,7 @@ export async function buildDefaults(from, out) {
       index.push(entry);
     }
   } finally { if (w) { w.removeAllListeners(); w.kill(); } }
+  fs.writeFileSync(path.join(data, 'tags.json'), JSON.stringify(tagged.tags));
   fs.writeFileSync(path.join(data, 'index.json'), JSON.stringify(index));
   return index;
 }

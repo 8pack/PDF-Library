@@ -1,6 +1,6 @@
 import { PERSONAL } from './mode.js';
 import { applyLook } from './looks.js';
-import { saveTag } from './tags.js';
+import { sameTag, saveTag } from './tags.js';
 
 /** True on another PC, which reaches the helper by its network address and may only look. The helper enforces this too. */
 export const viewing = PERSONAL && !['127.0.0.1', 'localhost'].includes(location.hostname);
@@ -35,7 +35,13 @@ class App {
   // Kept here so they are still in place after closing the viewer.
   q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; multi = $state(false); scroll = 0;
 
-  tagById = $derived(new Map(this.tags.map((t) => [t.id, t])));
+  /** Website only: tags that came with the Default PDFs. Read-only, and kept apart from the visitor's own. */
+  fixed = $state.raw({ tags: [], manuals: {} });
+  /** Those the visitor has no tag of the same name for. Where they do, that one stands in, so filtering finds both. */
+  siteTags = $derived(this.fixed.tags.map((t, i) => ({ ...t, id: -1 - i })).filter((t) => !sameTag(this.tags, t.name)));
+  allKnown = $derived(this.siteTags.length ? [...this.tags, ...this.siteTags].sort((a, b) => a.name.localeCompare(b.name)) : this.tags);
+  tagById = $derived(new Map(this.allKnown.map((t) => [t.id, t])));
+  fixedOn(m) { return (this.fixed.manuals[m.id] ?? []).map((n) => sameTag(this.allKnown, n)).filter(Boolean); }
   byId = $derived(new Map(this.manuals.map((m) => [m.id, m])));
   folderTags = $derived(new Map(this.folders.map((f) => [f.id, f.tags])));
   /** Folders the browser has to be given again before their PDFs can be opened. */
@@ -45,8 +51,8 @@ class App {
   /** The public Default folder, on the PC where it can be changed. */
   pub = $derived(web || viewing ? null : this.folders.find((f) => f.kind === 'default') ?? null);
   isPublic(m) { return !!this.pub && m.folderIds.includes(this.pub.id); }
-  inherited(m) { return [...new Set(m.folderIds.flatMap((f) => this.folderTags.get(f) ?? []))]; }
-  allTags(m) { return [...new Set([...m.tags, ...this.inherited(m)])].map((t) => this.tagById.get(t)).filter(Boolean); }
+  fromFolders(m) { return [...new Set(m.folderIds.flatMap((f) => this.folderTags.get(f) ?? []))]; }
+  allTags(m) { return [...new Set([...m.tags, ...this.fromFolders(m), ...this.fixedOn(m).map((t) => t.id)])].map((t) => this.tagById.get(t)).filter(Boolean); }
 
   say(msg, undo) { clearTimeout(this.timer); this.toast = { msg, undo }; this.timer = setTimeout(() => { this.toast = null; }, undo ? 10000 : 6000); }
   /** Runs something and shows what went wrong, if anything did. */
@@ -54,7 +60,7 @@ class App {
 
   async load() {
     const l = await api('GET', '/library');
-    this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals; this.status = l.status ?? null; this.phone = l.phone ?? {}; this.pcs = l.pcs ?? {};
+    this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals; this.status = l.status ?? null; this.phone = l.phone ?? {}; this.pcs = l.pcs ?? {}; this.fixed = l.fixed ?? { tags: [], manuals: {} };
     if (viewing) Object.assign(l.settings, mine());
     if (!this.saving) { this.settings = l.settings; applyLook(l.settings.theme, l.settings.border); }
     this.ready = true; this.down = false;
@@ -155,7 +161,7 @@ class App {
   favourite(ids, on) { this.manuals = this.manuals.map((m) => (ids.includes(m.id) ? { ...m, favourite: on } : m)); return this.try(() => api('POST', '/manuals/bulk', { ids, favourite: on })); }
   async tag(ids, change) { return this.try(async () => { const r = await api('POST', '/manuals/bulk', { ids, ...change }); this.tags = r.tags; const by = new Map(r.manuals.map((m) => [m.id, m])); this.manuals = this.manuals.map((m) => by.get(m.id) ?? m); return r; }); }
   /** Finds or makes a tag from { name, color, recolour } and returns its id. */
-  makeTag(t) { return this.try(async () => { const r = await saveTag(api, this.tags, t); this.tags = r.tags; return r.id; }); }
+  makeTag(t) { return this.try(async () => { const like = sameTag(this.siteTags, t.name), r = await saveTag(api, this.tags, like && (t.color ?? 7) === 7 ? { ...t, color: like.color } : t); this.tags = r.tags; return r.id; }); }
   async tagNew(ids, t) { const id = await this.makeTag(t); if (id) return this.tag(ids, { add: [id] }); }
   async untag(ids, tagId) {
     const had = ids.filter((i) => this.byId.get(i)?.tags.includes(tagId)), name = this.tagById.get(tagId)?.name;

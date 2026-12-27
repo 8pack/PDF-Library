@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createBackend } from '../src/web/backend.js';
 import { isPersonal } from '../shared/mode.js';
+import { tagFile } from '../helper/publish.js';
 import { buildDefaults } from '../scripts/default-data.js';
 import { makePdf } from './pdfs.js';
 import { setup, until } from './util.js';
@@ -156,6 +157,19 @@ test('the Default folder: added to on the PC, built into the website, and taken 
   const again = await site(t, { db: a.db, defaults: defaults(entries) }); assert.equal((await again.find('Washer')).notes, 'visitor');
 });
 
+test('website: tags on Default PDFs come from the website and visitors can’t change them', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-default-')), def = path.join(tmp, 'default'), out = path.join(tmp, 'out'); t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  fs.mkdirSync(path.join(def, 'Car'), { recursive: true }); fs.writeFileSync(path.join(def, 'Car', 'Golf.pdf'), makePdf(['Golf'])); fs.writeFileSync(path.join(def, 'Plain.pdf'), makePdf(['Plain']));
+  const tags = [{ name: 'Vehicle', color: 2, icon: 'Home' }]; fs.writeFileSync(path.join(def, 'tags.json'), tagFile(tags, { 'Car/Golf.pdf': ['Vehicle'] }));
+  const entries = await buildDefaults(def, out); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'default-data', 'tags.json'))), tags);
+  const x = await site(t, { defaults: { entries, tags, text: async () => [], thumb: () => '' } }); await x.idle();
+  const golf = await x.find('Golf'), fixed = { tags, manuals: { [golf.id]: ['Vehicle'] } };
+  assert.deepEqual([(await x.lib()).fixed, (await x.lib()).tags, golf.tags], [fixed, [], []]);
+  // A visitor's own tags work beside it, even one with the same name, and removing theirs leaves the website's.
+  const mine = (await x.api('POST', '/tags', { name: 'vehicle' })).id; await x.api('POST', '/manuals/bulk', { ids: [golf.id], add: [mine] }); assert.deepEqual((await x.find('Golf')).tags, [mine]);
+  await x.api('DELETE', '/tags/' + mine); assert.deepEqual([(await x.lib()).fixed, (await x.find('Golf')).tags], [fixed, []]);
+  assert.ok(!JSON.stringify(await x.api('GET', '/backup')).includes('Vehicle'));
+});
 test('taking PDFs out of Default deletes the copy there and goes back to the original if there is one', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-default-')), def = path.join(tmp, 'default'); t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const pc = await setup(t, { defaultDir: def }), set = (ids, on) => pc.api('POST', '/manuals/default', { ids, on }), files = () => fs.readdirSync(def).sort();

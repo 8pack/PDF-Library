@@ -50,13 +50,13 @@ test('indexing stops when a game starts, and carries on after it closes', async 
   const count = () => x.h.store.get('SELECT count(*) n FROM page_text').n;
   await until(() => count() > 50, 30000, 'indexing to begin');
   const game = spawn(exe, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  t.after(() => game.kill());
-  await until(() => x.h.jobs.status().paused === 'game', 10000, 'the pause');
-  assert.equal(x.h.jobs.proc, null, 'the PDF reader is stopped');
-  const at = count(); assert.ok(at < 1500);
-  await new Promise((r) => setTimeout(r, 1500));
-  assert.equal(count(), at);
-  game.kill();
+  try { // Always closed, even when a step fails: one left running would pause every later run.
+    await until(() => x.h.jobs.status().paused === 'game', 10000, 'the pause');
+    assert.equal(x.h.jobs.proc, null, 'the PDF reader is stopped');
+    const at = count(); assert.ok(at < 1500);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(count(), at);
+  } finally { game.kill(); }
   await x.idle();
   assert.equal(count(), 1500); assert.equal((await x.find('Long')).textState, 'done');
 });

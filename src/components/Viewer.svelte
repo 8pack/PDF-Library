@@ -97,7 +97,7 @@
     {:else if unlock}<form class="note" onsubmit={(e) => { e.preventDefault(); const u = unlock; unlock = null; u.answer(password); password = ''; }}><strong>This PDF has a password</strong>{#if unlock.wrong}<span class="warn">That password didn’t work.</span>{/if}<input type="password" aria-label="Password" autocomplete="off" bind:value={password}><button class="primary">Open</button></form>
     {:else}<div class="note">{#if problem}<p>{problem}</p><a href="#/">Back to the library</a>{:else}<p class="muted">Opening…</p>{/if}</div>{/if}
     {#if side && m}<aside>
-      <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}{#if viewing}<span class="chip mini" style={tint(t)}>{t.name}</span>{:else}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/if}{/each}</div>
+      <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}{#if viewing}<span class="chip mini" style={tint(t)}>{t.name}</span>{:else}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/if}{/each}{#each app.fixedOn(m) as t (t.id)}<span class="chip mini" style={tint(t)} title="From this website">{t.name}</span>{/each}</div>
       {#if !viewing}<AddTag onadd={(t) => app.tagNew([id], t)} />
       <button disabled={!pdf || (m.thumb.kind === 'page' && m.thumb.page === page)} onclick={async () => { await app.update(id, { thumb: { kind: 'page', page } }); app.say('This page is now the thumbnail.'); }}>Use this page as thumbnail</button>
       {#if !web}<button onclick={() => app.reveal(m)}>Show in Explorer</button>{/if}{/if}

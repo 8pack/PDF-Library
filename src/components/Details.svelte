@@ -6,9 +6,11 @@
   import AddTag from './AddTag.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
   import Field from './Field.svelte';
+  import TagIcon from './TagIcon.svelte';
   let { picked, order } = $props();
   const one = $derived(picked.length > 1 || (app.multi && !picked.length) ? null : picked[0] ?? app.byId.get(app.sel));
-  const own = $derived(one ? one.tags.map((t) => app.tagById.get(t)).filter(Boolean) : []), fromFolder = $derived(one ? app.inherited(one).map((t) => app.tagById.get(t)).filter(Boolean) : []);
+  const own = $derived(one ? one.tags.map((t) => app.tagById.get(t)).filter(Boolean) : []), fromFolder = $derived(one ? app.fromFolders(one).map((t) => app.tagById.get(t)).filter(Boolean) : []);
+  const fixed = $derived(one ? app.fixedOn(one) : []);
   const ids = $derived(picked.map((m) => m.id)), shared = $derived(app.tags.filter((t) => picked.length && picked.every((m) => m.tags.includes(t.id))));
   const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   let file = $state(), asking = $state(null);
@@ -40,6 +42,7 @@
       <span class="cap">Tags</span><div class="row">{#each own as t (t.id)}<button class="chip" style={tint(t)} title="Remove {t.name}" onclick={() => app.untag([one.id], t.id)}>{t.name} ×</button>{/each}</div>
       <AddTag onadd={(t) => app.tagNew([one.id], t)} />
       {#if fromFolder.length}<span class="cap">From folder</span><div class="row">{#each fromFolder as t (t.id)}<span class="chip mini" style={tint(t)}>{t.name}</span>{/each}</div>{/if}
+      {#if fixed.length}<span class="cap">From this website</span><div class="row">{#each fixed as t (t.id)}<span class="chip mini" style={tint(t)}><TagIcon tag={t} size={12} />{t.name}</span>{/each}</div>{/if}
       <details open><summary>Product info</summary><div class="col">
         <Field label="Brand" value={one.brand} onsave={(v) => app.update(one.id, { brand: v })} />
         <Field label="Model number" value={one.model} onsave={(v) => app.update(one.id, { model: v })} />

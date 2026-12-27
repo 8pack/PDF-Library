@@ -4,6 +4,7 @@ PDFs in this folder are **public**. They go to GitHub with the project, and the 
 
 Add one from the app (choose a manual, then *Add to Default…*, or Settings → Folders → Default → *Add PDFs…*), or copy it here and press *Rescan*. Then press *Commit to website*, beside the Default folder, to put the changes online.
 
+- Their tags, including those from the folders they came from, are public too. The app keeps them in `tags.json`.
 - Only add PDFs that you are allowed to share.
 - To take one out, choose *Remove from Default…* in the app. The file is deleted from this folder, and the library goes back to the original if there is one.
 - A PDF stays in the project's history on GitHub even after it is deleted here.

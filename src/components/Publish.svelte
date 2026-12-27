@@ -2,11 +2,11 @@
   // The button that puts changed Default PDFs on the website. PC app only.
   import { api, app, plural } from '../lib/state.svelte.js';
   let state = $state.raw(null), sending = $state(false);
-  const count = $derived(state ? state.added.length + state.changed.length + state.removed.length : 0);
+  const count = $derived(state ? state.added.length + state.changed.length + state.removed.length + (state.tags ? 1 : 0) : 0);
   const ready = $derived(!!state && !state.blocked && (count > 0 || state.unsent));
-  const all = $derived(state ? [...state.added.map((f) => ['Add', f]), ...state.changed.map((f) => ['Update', f]), ...state.removed.map((f) => ['Remove', f])] : []);
+  const all = $derived(state ? [...state.added.map((f) => ['Add', f]), ...state.changed.map((f) => ['Update', f]), ...state.removed.map((f) => ['Remove', f]), ...(state.tags ? [['Update', 'tags']] : [])] : []);
   async function look() { try { state = await api('GET', '/default/changes'); } catch (e) { state = e.status === 404 ? null : { added: [], changed: [], removed: [], blocked: e.message }; } }
-  $effect(() => { app.folders; look(); }); // Looks again whenever the library changes.
+  $effect(() => { app.folders; app.tags; look(); }); // Looks again whenever the library or a tag changes.
   async function send() {
     sending = true;
     await app.try(async () => { await api('POST', '/default/publish', {}); app.say('Sent to GitHub. Vercel now updates the website, which usually takes a minute or two.'); });

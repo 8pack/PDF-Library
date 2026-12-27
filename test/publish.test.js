@@ -25,22 +25,37 @@ async function project(t) {
 
 test('Commit to website sends only the Default PDFs that changed', async (t) => {
   const x = await project(t);
-  assert.deepEqual(await x.changes(), { added: [], changed: [], removed: [], unsent: false, blocked: null });
+  assert.deepEqual(await x.changes(), { added: [], changed: [], removed: [], tags: false, unsent: false, blocked: null });
   await assert.rejects(x.publish(), { status: 409, message: /already has/ });
   // Unfinished work elsewhere, staged or not, stays out of the commit and is left as it was.
   fs.writeFileSync(path.join(x.repo, 'app.js'), 'two\n'); fs.writeFileSync(path.join(x.repo, 'new.js'), 'x\n'); x.git(['add', 'new.js']); fs.writeFileSync(path.join(x.def, 'notes.txt'), 'private\n');
   const text = Buffer.from('%PDF-1.4\r\nplain\r\ntext\n'); // Without the binary rule Git would change these line endings.
   x.put('Küche 台所.pdf'); x.put('Car/Golf.PDF', text);
   assert.deepEqual((await x.changes()).added.sort(), ['Car/Golf.PDF', 'Küche 台所.pdf']);
-  assert.deepEqual(await x.publish(), { added: 2, changed: 0, removed: 0 });
+  assert.deepEqual(await x.publish(), { added: 2, changed: 0, removed: 0, tags: false });
   assert.deepEqual(x.live().sort(), ['default/Car/Golf.PDF', 'default/Küche 台所.pdf']);
   assert.deepEqual(execFileSync('git', ['show', 'main:default/Car/Golf.PDF'], { cwd: x.hub }), text);
   assert.equal(x.git(['show', 'main:app.js'], x.hub), 'one'); assert.match(x.git(['status', '--porcelain']), /^ ?M app\.js\nA {2}new\.js\n\?\? default\/notes\.txt$/);
   assert.match(x.git(['log', '-1', '--format=%B', 'main'], x.hub), /^Update the Default PDFs: add 2\n\nAdd /);
   assert.equal((await x.changes()).added.length, 0);
   x.put('Küche 台所.pdf', makePdf(['newer'])); fs.rmSync(path.join(x.def, 'Car/Golf.PDF'));
-  assert.deepEqual(await x.changes(), { added: [], changed: ['Küche 台所.pdf'], removed: ['Car/Golf.PDF'], unsent: false, blocked: null });
+  assert.deepEqual(await x.changes(), { added: [], changed: ['Küche 台所.pdf'], removed: ['Car/Golf.PDF'], tags: false, unsent: false, blocked: null });
   await x.publish(); assert.deepEqual(x.live(), ['default/Küche 台所.pdf']);
+});
+test('Commit to website sends the tags of the Default PDFs, and no others', async (t) => {
+  const x = await project(t), tag = async (name, patch) => { const { id } = await x.api('POST', '/tags', { name }); if (patch) await x.api('PATCH', '/tags/' + id, patch); return id; };
+  const car = await tag('car', { color: 2, icon: 'Home' }), folder = await tag('engine'), secret = await tag('secret');
+  fs.writeFileSync(path.join(x.books, 'Golf.pdf'), makePdf(['Golf'])); fs.writeFileSync(path.join(x.books, 'Bank.pdf'), makePdf(['Bank']));
+  const books = await x.add(), golf = await x.find('Golf'), bank = await x.find('Bank');
+  await x.api('PATCH', '/folders/' + books, { add: [folder] }); await x.api('POST', '/manuals/bulk', { ids: [golf.id], add: [car] }); await x.api('POST', '/manuals/bulk', { ids: [bank.id], add: [secret] });
+  assert.equal((await x.changes()).tags, false, 'nothing in Default yet');
+  await x.api('POST', '/manuals/default', { ids: [golf.id], on: true }); assert.deepEqual(await x.publish(), { added: 1, changed: 0, removed: 0, tags: true });
+  const sent = () => JSON.parse(x.git(['show', 'main:default/tags.json'], x.hub));
+  assert.deepEqual([sent().files, sent().tags], [{ 'Golf.pdf': ['car', 'engine'] }, [{ name: 'car', color: 2, icon: 'Home' }, { name: 'engine', color: 7, icon: 'None' }]]);
+  assert.equal((await x.changes()).tags, false);
+  await x.api('PATCH', '/tags/' + car, { color: 4 }); assert.equal((await x.changes()).tags, true); await x.publish(); assert.equal(sent().tags[0].color, 4);
+  assert.equal(x.git(['log', '-1', '--format=%s', 'main'], x.hub), 'Update the tags of the Default PDFs');
+  await x.api('POST', '/manuals/default', { ids: [golf.id], on: false }); await x.publish(); assert.deepEqual([sent().files, sent().tags, x.live()], [{}, [], ['default/tags.json']]);
 });
 test('Commit to website can be pressed again when GitHub couldn’t be reached', async (t) => {
   const x = await project(t); x.put('A.pdf');
