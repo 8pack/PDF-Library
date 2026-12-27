@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { edges, fitScale, linkBox, nextStop } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
+import { ICON_SET } from '../src/lib/icon-set.js';
+import { findIcons } from '../src/lib/icons.js';
 import { groupByFolder } from '../src/lib/folders.js';
 import { sameTag, saveTag } from '../src/lib/tags.js';
 import { setup, until } from './util.js';
@@ -67,4 +69,12 @@ test('choosing a folder: one window at a time, cancel, and only from this page',
   assert.equal((await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{}' })).status, 415);
   assert.equal((await fetch(url)).status, 404); assert.equal(open.length, 4);
   assert.deepEqual((await x.lib()).folders, [], 'choosing adds nothing by itself');
+});
+test('icons are found by name or by other words', () => {
+  const names = (q) => findIcons(q).map((i) => i.name);
+  assert.equal(names('engine')[0], 'Engine'); assert.equal(names('Engines')[0], 'Engine'); assert.ok(names('motor').includes('Engine'));
+  assert.deepEqual(names('tire'), ['Tyre']); assert.equal(names('car')[0], 'Car'); assert.ok(!names('car').includes('Clothes'));
+  assert.ok(names('kitchen app').includes('Microwave')); assert.deepEqual(names('zzz'), []); assert.equal(names(' ').length, ICON_SET.length); assert.equal(names('')[0], 'None');
+  assert.equal(new Set(ICON_SET.map((i) => i.name)).size, ICON_SET.length);
+  for (const i of ICON_SET) assert.match(i.d, /^M[\d\sMLHVCSQAZmlhvcsqaz.-]+$/, i.name);
 });

@@ -41,11 +41,11 @@ test('reads a scanned manual without changing it', async (t) => {
 });
 
 test('indexing stops when a game starts, and carries on after it closes', async (t) => {
-  const x = await setup(t);
+  const x = await setup(t), PAGES = 8000; // Enough that a fast PC is still busy when the game is noticed.
   const exe = path.join(x.dir, 'ml-fake-game.exe');
   fs.copyFileSync(process.execPath, exe);
   await x.api('PATCH', '/settings', { games: ['ML-Fake-Game'] });
-  x.put('Long.pdf', makePdf(filler(1500)));
+  x.put('Long.pdf', makePdf(filler(PAGES)));
   await x.api('POST', '/folders', { path: x.books });
   const count = () => x.h.store.get('SELECT count(*) n FROM page_text').n;
   await until(() => count() > 50, 30000, 'indexing to begin');
@@ -53,12 +53,12 @@ test('indexing stops when a game starts, and carries on after it closes', async 
   try { // Always closed, even when a step fails: one left running would pause every later run.
     await until(() => x.h.jobs.status().paused === 'game', 10000, 'the pause');
     assert.equal(x.h.jobs.proc, null, 'the PDF reader is stopped');
-    const at = count(); assert.ok(at < 1500);
+    const at = count(); assert.ok(at < PAGES);
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(count(), at);
   } finally { game.kill(); }
   await x.idle();
-  assert.equal(count(), 1500); assert.equal((await x.find('Long')).textState, 'done');
+  assert.equal(count(), PAGES); assert.equal((await x.find('Long')).textState, 'done');
 });
 
 test('pauses by hand and while the window is hidden, and picks up after a restart', async (t) => {

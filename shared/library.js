@@ -137,8 +137,8 @@ export class Library {
     }));
   }
   tags() {
-    return this.all('SELECT t.*, (SELECT count(*) FROM manual_tags m WHERE m.tag_id = t.id) uses FROM tags t ORDER BY name COLLATE NOCASE')
-      .map((t) => ({ id: t.id, name: t.name, color: t.color, icon: t.icon, asset: t.asset, uses: t.uses }));
+    return this.all('SELECT * FROM tags ORDER BY name COLLATE NOCASE')
+      .map((t) => ({ id: t.id, name: t.name, color: t.color, icon: t.icon, asset: t.asset }));
   }
   manuals(onlyId) {
     const where = onlyId ? 'WHERE manual_id = ' + Number(onlyId) : '';
