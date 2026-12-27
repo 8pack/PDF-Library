@@ -9,12 +9,12 @@
     {
       "name": "Terios",
       "color": 2,
-      "icon": "None"
+      "icon": "Car"
     },
     {
       "name": "Vehicle",
       "color": 5,
-      "icon": "None"
+      "icon": "Car"
     }
   ],
   "files": {
