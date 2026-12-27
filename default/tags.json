@@ -2,9 +2,19 @@
   "note": "Made by the app. These tags are public and read-only on the website.",
   "tags": [
     {
+      "name": "Game",
+      "color": 4,
+      "icon": "Gaming"
+    },
+    {
       "name": "K3VE",
       "color": 6,
       "icon": "None"
+    },
+    {
+      "name": "Manual",
+      "color": "#29704f",
+      "icon": "Book"
     },
     {
       "name": "Terios",
@@ -18,6 +28,19 @@
     }
   ],
   "files": {
+    "Graco Modes Pramette 3-in-1 Stroller Redmond USA-NWL0000995243J.pdf": [
+      "Manual"
+    ],
+    "Graco Turn2Me 3-in-1 Car Seat - Instruction Manual.pdf": [
+      "Manual"
+    ],
+    "Herd-Mentality-Resized.pdf": [
+      "Game",
+      "Manual"
+    ],
+    "Infantino Flip 4-in-1 Convertible Carrier Instruction Manual V14.pdf": [
+      "Manual"
+    ],
     "Section EM - Engine Mechanical.pdf": [
       "K3VE",
       "Terios",
