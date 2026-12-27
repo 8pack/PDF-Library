@@ -1,12 +1,13 @@
 <script>
   import { onMount, tick } from 'svelte';
-  import { api, app, plural } from '../lib/state.svelte.js';
+  import { api, app, plural, viewing } from '../lib/state.svelte.js';
   import { groupByDevice, inNav, matcher, sorters, warning } from '../lib/filter.js';
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
   import AddTag from './AddTag.svelte';
   import Sidebar from './Sidebar.svelte';
   import Details from './Details.svelte';
+  import DetailsView from './DetailsView.svelte';
   import ViewSlider from './ViewSlider.svelte';
   import Star from './Star.svelte';
   import Thumb from './Thumb.svelte';
@@ -47,6 +48,7 @@
   let timer, long = false;
   function pick(e, id) {
     if (long) { long = false; return; }
+    if (viewing) { app.picked = new Set([id]); app.sel = app.anchor = id; return; } // Choosing several is only for changing them.
     const ctrl = e.ctrlKey || e.metaKey || app.multi;
     if (e.shiftKey) {
       const b = order.indexOf(id), a = Math.max(0, order.indexOf(app.anchor) < 0 ? b : order.indexOf(app.anchor));
@@ -59,7 +61,7 @@
     app.sel = id;
   }
   function press(e, id) {
-    if (e.button) return;
+    if (e.button || viewing) return;
     long = false; clearTimeout(timer);
     timer = setTimeout(() => { long = true; app.picked = new Set([...(app.multi ? app.picked : []), id]); app.multi = true; app.sel = app.anchor = id; }, 500);
   }
@@ -67,6 +69,7 @@
   function open(m) { if (!app.multi) app.open(m); }
   function clear() { app.picked = new Set(); app.multi = false; }
   function context(e, m) {
+    if (viewing) return;
     e.preventDefault(); clearTimeout(timer);
     if (long || e.pointerType === 'touch') return;
     if (!app.picked.has(m.id)) app.picked = new Set([m.id]);
@@ -83,7 +86,7 @@
     if (e.key === 'Escape') { if (menu) menu = null; else if (field) field.blur(); else clear(); return; }
     if (field || menu) return;
     if (e.key === '/') { e.preventDefault(); box.focus(); box.select(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); app.picked = new Set(order); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); if (!viewing) app.picked = new Set(order); }
     else if (e.key === 'Enter' && e.target.dataset?.card) { e.preventDefault(); const m = app.byId.get(Number(e.target.dataset.card)); if (m) open(m); }
     else if (e.key.startsWith('Arrow') && !e.altKey) move(e);
   }
@@ -122,7 +125,7 @@
     <div class="row" style="gap:12px"><span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>
       <label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
       <label><input type="checkbox" checked={app.settings.group} onchange={(e) => app.set({ group: e.target.checked })}> Group by device</label>
-      <button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button></div>
+      {#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}</div>
     {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" />{/if}</div>{/if}
 
     {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : app.manuals.length ? 'No manuals found' : app.status?.busy ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p>{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}</div>{/if}
@@ -150,7 +153,7 @@
       {#each results as r (r.id + '-' + r.page)}<button class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = app.q.trim(); app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
     </section>{/if}
   </main>
-  <div class={['side', { open: right }]} style="--w:290px"><Details {picked} {order} /></div>
+  <div class={['side', { open: right }]} style="--w:290px">{#if viewing}<DetailsView {picked} />{:else}<Details {picked} {order} />{/if}</div>
 </div>
 
 {#if menu}

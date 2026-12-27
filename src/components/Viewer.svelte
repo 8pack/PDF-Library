@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { api, app, go, plural } from '../lib/state.svelte.js';
+  import { api, app, go, plural, viewing } from '../lib/state.svelte.js';
   import { contents, openPdf, pdfjs } from '../lib/pdf.js';
   import { tint } from '../lib/icons.js';
   import AddTag from './AddTag.svelte';
@@ -17,7 +17,7 @@
     task.onPassword = (answer, why) => { unlock = { answer, wrong: why === pdfjs.PasswordResponses.INCORRECT_PASSWORD }; };
     task.promise.then(async (p) => {
       total = p.numPages; page = clamp(at ?? m?.lastPage ?? 1); pdf = p;
-      app.update(id, { opened: true, lastPage: page });
+      if (!viewing) app.update(id, { opened: true, lastPage: page });
       outline = await contents(p).catch(() => []);
     }).catch((e) => { if (e.name !== 'AbortException' && !/destroyed/i.test(e.message)) problem = 'This manual can’t be opened. If it is on another drive, plug the drive in. The file may also be damaged.'; });
     return () => { task.destroy(); clearTimeout(saver); if (pdf) keep(); };
@@ -26,7 +26,7 @@
   $effect(() => { const n = at; untrack(() => { if (n && total && n !== page) turn(n); }); });
 
   let saver;
-  const keep = () => { if (m && m.lastPage !== page) api('PATCH', '/manuals/' + id, { lastPage: page }).catch(() => {}); };
+  const keep = () => { if (!viewing && m && m.lastPage !== page) api('PATCH', '/manuals/' + id, { lastPage: page }).catch(() => {}); };
   function turn(n, where = 'top') {
     n = clamp(n);
     if (n === page) return;
@@ -87,9 +87,9 @@
   <div class="body">
     {#if side}<nav>
       <span class="cap">Saved pages</span>
-      {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow" aria-pressed={s.page === page} onclick={() => turn(s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button><button class="plain" aria-label="Remove {s.label}" onclick={() => unsave(s)}>×</button></div>{/each}
+      {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow" aria-pressed={s.page === page} onclick={() => turn(s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button>{#if !viewing}<button class="plain" aria-label="Remove {s.label}" onclick={() => unsave(s)}>×</button>{/if}</div>{/each}
       {#if label !== null}<form class="col" onsubmit={save}><!-- svelte-ignore a11y_autofocus --><input autofocus aria-label="Name for this page" bind:value={label} maxlength="200"><div class="row"><button class="primary">Save</button><button type="button" onclick={() => (label = null)}>Cancel</button></div></form>
-      {:else if pdf && !savedHere}<button onclick={() => (label = heading ?? 'Page ' + page)}>+ Save this page</button>{/if}
+      {:else if pdf && !savedHere && !viewing}<button onclick={() => (label = heading ?? 'Page ' + page)}>+ Save this page</button>{/if}
       {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class="nav item" style="padding-left:{12 + o.depth * 14}px" onclick={() => turn(o.page)}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
     {#if pdf}<div class="paper"><PdfPage bind:this={sheet} {pdf} {page} {zoom} find={found?.needle ?? (page === at ? hint : '')} onpage={turn} onscale={(s) => (scale = s)} onedges={(e) => (edge = e)} />
@@ -97,12 +97,12 @@
     {:else if unlock}<form class="note" onsubmit={(e) => { e.preventDefault(); const u = unlock; unlock = null; u.answer(password); password = ''; }}><strong>This PDF has a password</strong>{#if unlock.wrong}<span class="warn">That password didn’t work.</span>{/if}<input type="password" aria-label="Password" autocomplete="off" bind:value={password}><button class="primary">Open</button></form>
     {:else}<div class="note">{#if problem}<p>{problem}</p><a href="#/">Back to the library</a>{:else}<p class="muted">Opening…</p>{/if}</div>{/if}
     {#if side && m}<aside>
-      <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/each}</div>
-      <AddTag onadd={(t) => app.tagNew([id], t)} />
+      <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}{#if viewing}<span class="chip mini" style={tint(t)}>{t.name}</span>{:else}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/if}{/each}</div>
+      {#if !viewing}<AddTag onadd={(t) => app.tagNew([id], t)} />
       <button disabled={!pdf || (m.thumb.kind === 'page' && m.thumb.page === page)} onclick={async () => { await app.update(id, { thumb: { kind: 'page', page } }); app.say('This page is now the thumbnail.'); }}>Use this page as thumbnail</button>
-      <button onclick={() => app.reveal(m)}>Show in Explorer</button>
+      <button onclick={() => app.reveal(m)}>Show in Explorer</button>{/if}
       {#if m.notes}<span class="cap">Notes</span><span class="break" style="white-space:pre-wrap">{m.notes}</span>{/if}
-      <span class="muted">Reopens at your last page.</span>
+      {#if !viewing}<span class="muted">Reopens at your last page.</span>{/if}
     </aside>{/if}
   </div>
 </div>

@@ -1,10 +1,16 @@
 import { applyLook } from './looks.js';
 import { saveTag } from './tags.js';
 
+/** True on another PC, which reaches the helper by its network address and may only look. The helper enforces this too. */
+export const viewing = !['127.0.0.1', 'localhost'].includes(location.hostname);
+const MINE = 'ml-mine'; // Where another PC keeps its own theme, sorting and so on.
+const mine = () => { try { return JSON.parse(localStorage.getItem(MINE)) ?? {}; } catch { return {}; } };
+
 export async function api(method, path, body) {
   let r;
-  try { r = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); } catch { throw new Error('The helper isn’t answering. Open Personal PDF Library from its desktop shortcut.'); }
+  try { r = await fetch('/api' + path, { method, headers: body === undefined ? {} : { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }); } catch { throw new Error(viewing ? 'The main PC isn’t answering.' : 'The helper isn’t answering. Open Personal PDF Library from its desktop shortcut.'); }
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== '/login') app.locked = true;
   if (!r.ok) throw Object.assign(new Error(j.error ?? 'Something went wrong.'), { status: r.status });
   return j;
 }
@@ -13,9 +19,9 @@ export const go = (hash) => { location.hash = hash; };
 export const openAt = (id, page) => go(`#/view/${id}${page ? '/' + page : ''}`);
 
 class App {
-  ready = $state(false); down = $state(false);
+  ready = $state(false); down = $state(false); locked = $state(false);
   folders = $state.raw([]); tags = $state.raw([]); manuals = $state.raw([]);
-  settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({});
+  settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({}); pcs = $state.raw({});
   route = $state.raw({ page: 'library' });
   toast = $state.raw(null); dropped = $state.raw(null);
   // Kept here so they are still in place after closing the viewer.
@@ -33,7 +39,8 @@ class App {
 
   async load() {
     const l = await api('GET', '/library');
-    this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals; this.status = l.status; this.phone = l.phone;
+    this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals; this.status = l.status ?? null; this.phone = l.phone ?? {}; this.pcs = l.pcs ?? {};
+    if (viewing) Object.assign(l.settings, mine());
     if (!this.saving) { this.settings = l.settings; applyLook(l.settings.theme, l.settings.border); }
     this.ready = true; this.down = false;
     if (this.sel && !this.byId.has(this.sel)) this.sel = null;
@@ -44,7 +51,20 @@ class App {
     this.refreshing = setTimeout(async () => { this.stale = false; try { await this.load(); } catch { this.down = true; } finally { this.refreshing = null; if (this.stale) this.refresh(); } }, 120);
   }
   patch(m) { if (m) this.manuals = this.manuals.map((x) => (x.id === m.id ? m : x)); }
+  /** Another PC gets no live updates, so it looks again every minute and whenever its window is shown. */
+  watch() {
+    let timer;
+    const look = async () => {
+      clearTimeout(timer);
+      if (!document.hidden && !this.locked) try { await this.load(); } catch (e) { this.down = !e.status; }
+      timer = setTimeout(look, this.down ? 5000 : 60000);
+    };
+    look();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+  }
+  async login(pin) { await api('POST', '/login', { pin }); await this.load(); this.locked = false; }
   connect() {
+    if (viewing) return this.watch();
     const client = Math.random().toString(36).slice(2);
     let es, retry = 1000;
     const start = () => {
@@ -65,8 +85,9 @@ class App {
   async set(patch) {
     this.settings = { ...this.settings, ...patch };
     if ('theme' in patch || 'border' in patch) applyLook(this.settings.theme, this.settings.border);
+    if (viewing) { try { localStorage.setItem(MINE, JSON.stringify({ ...mine(), ...patch })); } catch {} return true; }
     this.saving = (this.saving ?? 0) + 1;
-    try { const r = await api('PATCH', '/settings', patch); this.phone = r.phone; if (this.saving === 1) this.settings = r.settings; return true; } catch (e) { this.say(e.message); this.refresh(); return false; } finally { this.saving--; }
+    try { const r = await api('PATCH', '/settings', patch); this.phone = r.phone; this.pcs = r.pcs ?? {}; if (this.saving === 1) this.settings = r.settings; return true; } catch (e) { this.say(e.message); this.refresh(); return false; } finally { this.saving--; }
   }
   update(id, patch) { return this.try(async () => this.patch(await api('PATCH', '/manuals/' + id, patch))); }
   favourite(ids, on) { this.manuals = this.manuals.map((m) => (ids.includes(m.id) ? { ...m, favourite: on } : m)); return this.try(() => api('POST', '/manuals/bulk', { ids, favourite: on })); }

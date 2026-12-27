@@ -1,5 +1,5 @@
 <script>
-  import { api, app, plural } from '../lib/state.svelte.js';
+  import { api, app, plural, viewing } from '../lib/state.svelte.js';
   import { install } from '../lib/install.svelte.js';
   import { tint } from '../lib/icons.js';
   import AddTag from './AddTag.svelte';
@@ -9,7 +9,7 @@
   import TagEditor from './TagEditor.svelte';
   import Jobs from './Jobs.svelte';
   let { section } = $props();
-  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', 'Performance and backup'], ['phone', 'Phone access'], ['app', 'Install app']];
+  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', 'Performance and backup'], ['phone', 'Phone and other PCs'], ['app', 'Install app']].filter(([k]) => !viewing || k === 'look');
   const s = $derived(app.settings);
   let path = $state(''), busy = $state(false), adding = $state(null), programs = $state.raw(null), game = $state(''), pin = $state(''), file = $state(), quit = $state(false);
 
@@ -30,7 +30,8 @@
     if (!f) return;
     await app.try(async () => { let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('This file isn’t a Personal PDF Library backup.'); } const r = await api('POST', '/backup', b); await app.load(); app.say(`Restored ${plural(r.restored, 'manual')}${r.folders ? ` and ${plural(r.folders, 'folder')}` : ''}.`); });
   }
-  async function phone(on) { const p = pin ? { phonePin: pin } : {}; if (await app.set({ ...p, phoneEnabled: on })) pin = ''; }
+  async function access(patch) { if (await app.set({ ...(pin ? { phonePin: pin } : {}), ...patch })) pin = ''; }
+  const noPin = $derived(!s.phonePinSet && !/^\d{6}$/.test(pin));
   async function ask() { const p = install.prompt; install.prompt = null; await p.prompt(); }
 </script>
 <div class="wrap">
@@ -75,13 +76,17 @@
       <h2 style="margin-top:16px">Helper</h2>
       {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div><button onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}
     {:else if section === 'phone'}
-      <h1>Phone access</h1>
-      <span>Read your manuals on your phone over home Wi-Fi. The phone can look, search and read, but change nothing.</span>
-      <form class="row" onsubmit={(e) => { e.preventDefault(); phone(s.phoneEnabled); }}><label>PIN <input type="password" inputmode="numeric" autocomplete="off" pattern="\d{'{6}'}" maxlength="6" placeholder={s.phonePinSet ? '•••••• (set)' : '6 digits'} bind:value={pin} style="width:130px"></label>{#if s.phonePinSet}<button disabled={!/^\d{6}$/.test(pin)}>Change PIN</button>{/if}</form>
-      <label><input type="checkbox" checked={s.phoneEnabled} disabled={!s.phoneEnabled && !s.phonePinSet && !/^\d{6}$/.test(pin)} onchange={(e) => phone(e.target.checked)}> Allow my phone on home Wi-Fi</label>
-      {#if app.phone.on}<div class="panel col"><span>On your phone, open:</span>{#each app.phone.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}<span class="muted">The first time, Windows may ask about network access for Node.js. Allow it on private networks only.</span></div>{/if}
+      <h1>Phone and other PCs</h1>
+      <span>Read your manuals on your phone or another PC in your home. They can look, search and read, but change nothing. The same PIN opens both.</span>
+      <form class="row" onsubmit={(e) => { e.preventDefault(); access({}); }}><label>PIN <input type="password" inputmode="numeric" autocomplete="off" pattern="\d{'{6}'}" maxlength="6" placeholder={s.phonePinSet ? '•••••• (set)' : '6 digits'} bind:value={pin} style="width:130px"></label>{#if s.phonePinSet}<button disabled={!/^\d{6}$/.test(pin)}>Change PIN</button>{/if}</form>
+      <label><input type="checkbox" checked={s.phoneEnabled} disabled={!s.phoneEnabled && noPin} onchange={(e) => access({ phoneEnabled: e.target.checked })}> Allow my phone on home Wi-Fi</label>
+      {#if app.phone.on}<div class="panel col"><span>On your phone, open:</span>{#each app.phone.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}</div>{/if}
       {#if app.phone.error}<span class="warn">{app.phone.error}</span>{/if}
-      <span class="muted">Home Wi-Fi traffic to this page isn’t encrypted, so someone else on your network could read it, including the PIN. Use a PIN you don’t use elsewhere, and never forward this port to the internet.</span>
+      <label><input type="checkbox" checked={s.pcEnabled} disabled={!s.pcEnabled && noPin} onchange={(e) => access({ pcEnabled: e.target.checked })}> Allow other PCs on my home network</label>
+      {#if app.pcs.on}<div class="panel col"><span>On the other PC, open:</span>{#each app.pcs.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}</div>{/if}
+      {#if app.pcs.error}<span class="warn">{app.pcs.error}</span>{/if}
+      {#if app.phone.on || app.pcs.on}<span class="muted">The first time, Windows may ask about network access for Node.js. Allow it on private networks only.</span>{/if}
+      <span class="muted">Home network traffic to these pages isn’t encrypted, so someone else on your network could read it, including the PIN. Use a PIN you don’t use elsewhere, and never forward these ports to the internet.</span>
     {:else}
       <h1>Install app</h1><span>Add Personal PDF Library to your desktop and taskbar. It opens in its own window and is still a web page (a Progressive Web App).</span>
       {#if install.done}<strong>Installed ✓</strong>{:else if install.prompt}<div><button class="primary" onclick={ask}>Install app</button></div>{:else}<span>In Chrome or Edge, use the install icon at the right end of the address bar.</span>{/if}

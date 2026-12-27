@@ -1,4 +1,4 @@
-// Read-only access over home Wi-Fi. Off unless switched on in Settings, and always behind a PIN.
+// Read-only access over the home network, for a phone or for other PCs. Each is off unless switched on in Settings, and always behind a PIN.
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -15,12 +15,14 @@ export function addresses(port) {
 }
 
 const DAY = 24 * 3600e3;
+const PHONE = { setting: 'phoneEnabled', cookie: 'ml', page: 'phone.html' }, PC = { setting: 'pcEnabled', cookie: 'mlpc', page: 'index.html' };
 export class Phone {
-  constructor({ store, jobs, dist, port, host = '0.0.0.0' }) { Object.assign(this, { store, jobs, dist, port, host, sessions: new Map(), tries: new Map(), server: null, error: null }); }
+  /** pc: serves the full-size screens instead of the phone page. tries: pass the same map to two of these so wrong PINs count together. */
+  constructor({ store, jobs, dist, port, host = '0.0.0.0', pc = false, tries = new Map() }) { Object.assign(this, pc ? PC : PHONE, { store, jobs, dist, port, host, pc, tries, sessions: new Map(), server: null, error: null }); }
   info() { const on = !!this.server?.listening; return { on, addresses: on ? addresses(this.server.address().port) : [], error: this.error }; }
 
   async sync() {
-    const s = this.store.settings(), want = s.phoneEnabled && !!s.phonePin;
+    const s = this.store.settings(), want = s[this.setting] && !!s.phonePin;
     if (want && !this.server) await this.start();
     if (!want && this.server) await this.stop();
   }
@@ -35,7 +37,7 @@ export class Phone {
   stop() { this.sessions.clear(); const s = this.server; this.server = null; if (!s) return; s.closeAllConnections(); return new Promise((r) => s.close(r)); }
 
   signedIn(req) {
-    const t = req.headers.cookie?.match(/(?:^|;\s*)ml=([0-9a-f]{64})/)?.[1], until = t && this.sessions.get(t);
+    const t = (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(this.cookie + '='))?.slice(this.cookie.length + 1), until = t && this.sessions.get(t);
     if (until && until > Date.now()) return true;
     if (t) this.sessions.delete(t);
     return false;
@@ -45,31 +47,37 @@ export class Phone {
     if (Math.max(t.until, all.until) > Date.now()) throw fail(429, 'Too many wrong PINs. Wait a few minutes and try again.');
     const { pin } = await readJson(req, 1000);
     if (!checkPin(String(pin ?? '').slice(0, 20), this.store.settings().phonePin)) {
-      // Five tries for one phone and thirty for the whole network, then a wait that doubles each time.
+      // Five tries for one device and thirty for the whole network, then a wait that doubles each time.
       for (const [k, x, max] of [[who, t, 5], ['*', all, 30]]) { x.n++; if (x.n >= max) x.until = Date.now() + Math.min(DAY, 60e3 * 2 ** (x.n - max)); this.tries.set(k, x); }
       throw fail(401, 'That PIN isn’t right.');
     }
     this.tries.delete(who);
     const token = randomBytes(32).toString('hex');
     this.sessions.set(token, Date.now() + DAY / 2);
-    res.setHeader('Set-Cookie', `ml=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`);
+    res.setHeader('Set-Cookie', `${this.cookie}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`);
     json(res);
   }
   async handle(req, res) {
     const url = new URL(req.url, 'http://x'), p = url.pathname, name = (req.headers.host ?? '').replace(/:\d+$/, '');
     if (!net.isIP(name) && name.toLowerCase() !== os.hostname().toLowerCase()) throw fail(403, 'Open this page by its number address.');
     if (p === '/api/login' && req.method === 'POST') return this.login(req, res);
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw fail(405, 'The phone page is read-only.');
-    if (!p.startsWith('/api/')) return sendStatic(req, res, this.dist, p === '/index.html' ? '/' : p, 'phone.html');
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw fail(405, 'This page is read-only.');
+    if (!p.startsWith('/api/')) return sendStatic(req, res, this.dist, p === '/index.html' ? '/' : p, this.page);
     if (!this.signedIn(req)) throw fail(401, 'Enter the PIN first.');
     if (p === '/api/library') {
       const s = this.store.settings();
+      if (this.pc) return json(res, {
+        settings: Object.fromEntries(['theme', 'border', 'view', 'sort', 'group', 'leftOpen', 'rightOpen'].map((k) => [k, s[k]])), tags: this.store.tags(),
+        folders: this.store.folders().map(({ path, ...f }) => f), manuals: this.store.manuals().map(({ path, copies, ...m }) => m),
+      });
       return json(res, {
         settings: { theme: s.theme, border: s.border }, tags: this.store.tags(), folders: this.store.folders().map(({ id, name, tags }) => ({ id, name, tags })),
         manuals: this.store.manuals().map(({ path, copies, ...m }) => m), // The phone doesn't need to know where files are.
       });
     }
     if (p === '/api/search') return json(res, this.store.search(url.searchParams.get('q') ?? ''));
+    const find = this.pc && p.match(/^\/api\/manuals\/(\d+)\/find$/), row = find && this.store.row(Number(find[1]));
+    if (row) return json(res, { ready: row.text_state === 'done', pages: this.store.findInManual(row.id, url.searchParams.get('q') ?? '') });
     const m = p.match(/^\/api\/manuals\/(\d+)\/(file|thumb)$/), a = p.match(/^\/api\/assets\/(\d+)$/);
     if (m?.[2] === 'file') return sendManual(req, res, this.store, Number(m[1]));
     if (m) return sendThumb(req, res, this.store, this.jobs, Number(m[1]));

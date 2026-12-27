@@ -1,4 +1,4 @@
-// The helper: a web server that only this laptop can reach.
+// The helper: a web server that only this laptop can reach. Phones and other PCs get the separate, read-only ones in phone.js.
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -17,15 +17,17 @@ import { body, fail, headers, json, readJson, sendAsset, sendManual, sendStatic,
 const ROOT = path.join(import.meta.dirname, '..');
 export const cleanPath = (p) => { const s = String(p ?? '').trim().replace(/^"(.*)"$/, '$1').trim(); return s && path.isAbsolute(s) ? path.resolve(s) : null; };
 
-export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), port = 4817, phonePort = 4818, phoneHost, gameCheckMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
+export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), port = 4817, phonePort = 4818, pcPort = port, phoneHost, gameCheckMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
   const store = new Store(dataDir), clients = new Map();
   const emit = (event, data = {}) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const res of clients.values()) res.write(msg); };
   const jobs = new Jobs({ store, thumbsDir: path.join(dataDir, 'thumbs'), emit, gameCheckMs });
   const phone = new Phone({ store, jobs, dist, port: phonePort, host: phoneHost });
+  // Other PCs use the same port number on the network address. Windows hands 127.0.0.1 to the server below and everything else to this one.
+  const pcs = new Phone({ store, jobs, dist, port: pcPort, host: phoneHost, pc: true, tries: phone.tries });
   const inboxDir = path.join(dataDir, 'Inbox'), tmpDir = path.join(dataDir, 'tmp');
   await fsp.rm(tmpDir, { recursive: true, force: true }); // Only holds uploads that were cut off.
 
-  const library = async () => ({ folders: store.folders(), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), phone: phone.info() });
+  const library = async () => ({ folders: store.folders(), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), phone: phone.info(), pcs: pcs.info() });
   let picking = null; // Set while the folder window is open.
   const need = (v, msg) => { if (!v) throw fail(400, msg); return v; };
   const ids = (v) => (Array.isArray(v) ? v.filter(Number.isInteger) : []);
@@ -82,16 +84,16 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     if (p.phonePin !== undefined) {
       if (!/^\d{6}$/.test(String(p.phonePin))) throw fail(400, 'Use exactly 6 digits for the PIN.');
       out.phonePin = hashPin(String(p.phonePin));
-      phone.sessions.clear();
+      phone.sessions.clear(); pcs.sessions.clear();
     }
-    if (typeof p.phoneEnabled === 'boolean') {
-      if (p.phoneEnabled && !out.phonePin && !s.phonePin) throw fail(400, 'Set a 6-digit PIN first.');
-      out.phoneEnabled = p.phoneEnabled;
+    for (const k of ['phoneEnabled', 'pcEnabled']) if (typeof p[k] === 'boolean') {
+      if (p[k] && !out.phonePin && !s.phonePin) throw fail(400, 'Set a 6-digit PIN first.');
+      out[k] = p[k];
     }
     store.setSettings(out);
-    if ('phonePin' in out || 'phoneEnabled' in out) await phone.sync();
+    if ('phonePin' in out || 'phoneEnabled' in out || 'pcEnabled' in out) { await phone.sync(); await pcs.sync(); }
     if (['paused', 'pauseHidden', 'pauseGames', 'games'].some((k) => k in out)) jobs.changed();
-    return { settings: store.publicSettings(), phone: phone.info() };
+    return { settings: store.publicSettings(), phone: phone.info(), pcs: pcs.info() };
   }
 
   const manualId = (id) => { if (!store.row(id)) throw fail(404, 'That manual isn’t in the library.'); return id; };
@@ -204,18 +206,18 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   });
   server.requestTimeout = 0; // Large PDFs can take a while to drop in.
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
-  await phone.sync();
+  await phone.sync(); await pcs.sync();
   // A first scan that was cut off by closing the app carries on next time.
   for (const f of store.all("SELECT id FROM folders WHERE kind = 'folder' AND scanned_at = 0")) jobs.scan(f.id).catch((e) => console.error('Scan failed:', e));
   let closing;
   const close = () => (closing ??= (async () => {
-    jobs.close(); await phone.stop();
+    jobs.close(); await phone.stop(); await pcs.stop();
     for (const r of clients.values()) r.end();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
     store.close();
   })());
-  return { server, store, jobs, phone, close, port: server.address().port };
+  return { server, store, jobs, phone, pcs, close, port: server.address().port };
 }
 
 function showInExplorer(file) {

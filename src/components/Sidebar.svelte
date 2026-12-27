@@ -1,5 +1,5 @@
 <script>
-  import { app } from '../lib/state.svelte.js';
+  import { app, viewing } from '../lib/state.svelte.js';
   import { PATH, tint } from '../lib/icons.js';
   import { inNav } from '../lib/filter.js';
   import TagIcon from './TagIcon.svelte';
@@ -15,11 +15,11 @@
   <span class="cap">Folders</span>
   <div class="places">
     {#each places as p (p.key)}<button class="nav" aria-pressed={app.nav === p.key} onclick={() => (app.nav = p.key)}><span class="grow break">{p.label}</span><span class="muted">{p.n}</span></button>{/each}
-    <a class="nav" href="#/settings/folders">+ Manage folders</a>
+    {#if !viewing}<a class="nav" href="#/settings/folders">+ Manage folders</a>{/if}
   </div>
   <span class="cap">Filter by tag</span>
-  <div class="row">{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} />{t.name}</button>{:else}<span class="muted">Tags you add show up here.</span>{/each}</div>
-  <a href="#/settings/tags">Edit tags and icons</a>
+  <div class="row">{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} />{t.name}</button>{:else}<span class="muted">{viewing ? 'No tags yet.' : 'Tags you add show up here.'}</span>{/each}</div>
+  {#if viewing}<span class="muted">View only. Changes are made on the main PC.</span>{:else}<a href="#/settings/tags">Edit tags and icons</a>{/if}
   <div class="foot">
     <Jobs />
     {#if look}<button class="backdrop" aria-label="Close appearance" onclick={() => (look = false)}></button><div class="look rise" role="dialog" aria-label="Appearance"><Look compact /></div>{/if}

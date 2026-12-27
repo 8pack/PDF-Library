@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS = {
   theme: 'system', border: 'auto', view: 'large', sort: 'name', group: false,
   leftOpen: true, rightOpen: true,
   pauseHidden: true, pauseGames: true, games: [], paused: false,
-  phoneEnabled: false, phonePin: null,
+  phoneEnabled: false, pcEnabled: false, phonePin: null, // One PIN for both.
 };
 // Settings that a backup carries. Phone access is left out on purpose.
 const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'games'];

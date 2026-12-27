@@ -1,7 +1,8 @@
 <script>
   import { onMount } from 'svelte';
-  import { app, plural } from './lib/state.svelte.js';
+  import { app, plural, viewing } from './lib/state.svelte.js';
   import Library from './components/Library.svelte';
+  import Lock from './components/Lock.svelte';
   import Settings from './components/Settings.svelte';
   import FirstRun from './components/FirstRun.svelte';
   import FolderInput from './components/FolderInput.svelte';
@@ -9,10 +10,10 @@
   let dragging = $state(false), folderPath = $state(''), busy = $state(false);
   function route() {
     const [, page = '', a, b] = location.hash.split('/');
-    app.route = page === 'view' && Number(a) ? { page, id: Number(a), at: Number(b) || null } : page === 'settings' ? { page, section: a || 'folders' } : { page: 'library' };
+    app.route = page === 'view' && Number(a) ? { page, id: Number(a), at: Number(b) || null } : page === 'settings' ? { page, section: viewing ? 'look' : a || 'folders' } : { page: 'library' };
   }
   onMount(() => { route(); app.connect(); });
-  const hasFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+  const hasFiles = (e) => !viewing && [...(e.dataTransfer?.types ?? [])].includes('Files');
   function over(e) { if (hasFiles(e)) { e.preventDefault(); dragging = true; } }
   function leave(e) { if (!e.relatedTarget) dragging = false; }
   function drop(e) { if (!hasFiles(e)) return; e.preventDefault(); dragging = false; app.drop(e.dataTransfer.files); }
@@ -22,12 +23,13 @@
 
 <svelte:window onhashchange={route} ondragover={over} ondragleave={leave} ondrop={drop} />
 
-{#if app.down}<div class="down" role="alert">The helper isn’t running. Open Personal PDF Library from its desktop shortcut, and this page will reconnect.</div>{/if}
-{#if app.ready}
+{#if app.down}<div class="down" role="alert">{viewing ? 'The main PC isn’t answering. Check that it is on and Personal PDF Library is open there. This page will reconnect.' : 'The helper isn’t running. Open Personal PDF Library from its desktop shortcut, and this page will reconnect.'}</div>{/if}
+{#if app.locked}<Lock />
+{:else if app.ready}
   {#if app.route.page === 'settings'}<Settings section={app.route.section} />
   {:else if app.route.page === 'view'}
     {#await import('./components/Viewer.svelte') then { default: Viewer }}{#key app.route.id}<Viewer id={app.route.id} at={app.route.at} />{/key}{/await}
-  {:else if !app.folders.length && !app.manuals.length}<FirstRun />
+  {:else if !viewing && !app.folders.length && !app.manuals.length}<FirstRun />
   {:else}<Library />{/if}
 {/if}
 

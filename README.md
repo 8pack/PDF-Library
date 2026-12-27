@@ -31,8 +31,8 @@ Your PDF manuals in one place: tagged, searchable inside, and kept on this lapto
 ## Good to know
 
 - Scanned pages are read in English only.
-- Phone access is off until you set a PIN. Home Wi-Fi traffic to it isn't encrypted, so never forward its port to the internet.
-- The helper uses port 4817, and 4818 for the phone.
+- Phones and other PCs on your home network can look but not change anything. Each is off until you set a PIN and switch it on in Settings → Phone and other PCs. That traffic isn't encrypted, so never forward the ports to the internet.
+- The helper uses port 4817, and 4818 for the phone. On this laptop open `http://127.0.0.1:4817`; other PCs use this laptop's network address with port 4817, and enter the PIN.
 
 ## Frame-rate test
 
