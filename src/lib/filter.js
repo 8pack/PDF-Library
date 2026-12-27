@@ -11,7 +11,8 @@ const plain = (s) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 export const matcher = (q) => { const words = plain(q).split(/\s+/).filter(Boolean); return (m, tags) => { if (!words.length) return true; const text = plain([m.name, m.brand, m.model, m.device, m.notes, ...tags.map((t) => t.name)].join(' ')); return words.every((w) => text.includes(w)); }; };
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 export const sorters = { name: (a, b) => collator.compare(a.name, b.name), added: (a, b) => b.addedAt - a.addedAt || collator.compare(a.name, b.name), recent: (a, b) => b.openedAt - a.openedAt || collator.compare(a.name, b.name) };
-export function groupByDevice(list) {
-  const by = Map.groupBy(list, (m) => m.device.trim());
-  return [...by.keys()].sort((a, b) => !a - !b || collator.compare(a, b)).map((k) => ({ title: k || 'No device set', items: by.get(k) }));
+/** field: device or brand. */
+export function groupBy(list, field) {
+  const by = Map.groupBy(list, (m) => m[field].trim());
+  return [...by.keys()].sort((a, b) => !a - !b || collator.compare(a, b)).map((k) => ({ title: k || `No ${field} set`, items: by.get(k) }));
 }

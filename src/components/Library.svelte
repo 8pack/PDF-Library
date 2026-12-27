@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
-  import { groupByDevice, inNav, matcher, sorters, warning } from '../lib/filter.js';
+  import { groupBy, inNav, matcher, sorters, warning } from '../lib/filter.js';
   import { groupByFolder } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
@@ -30,7 +30,8 @@
     for (const m of app.manuals) { const tags = app.allTags(m); if (passes(m, tags) && match(m, tags)) out.push({ ...m, all: tags, warn: warning(m) }); }
     return out.sort(sorters[app.nav === 'recent' ? 'recent' : app.settings.sort] ?? sorters.name);
   });
-  const groups = $derived(app.settings.folders ? groupByFolder(items, app.folders, app.nav) : app.settings.group ? groupByDevice(items).map((g) => ({ ...g, key: g.title })) : [{ key: '', title: '', items }]);
+  const groups = $derived(app.settings.folders ? groupByFolder(items, app.folders, app.nav) : app.settings.group || app.settings.brands ? groupBy(items, app.settings.group ? 'device' : 'brand').map((g) => ({ ...g, key: g.title })) : [{ key: '', title: '', items }]);
+  const group = (e, by) => app.set({ group: false, folders: false, brands: false, [by]: e.target.checked }); // One at a time.
   const indent = (g, by = 20) => Math.min(g.depth ?? 0, 6) * by;
   function jump(id) {
     const el = document.getElementById('folder-' + id);
@@ -138,8 +139,9 @@
     <ViewSlider />
     <div class="row" style="gap:12px"><span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>
       <label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
-      <label><input type="checkbox" checked={app.settings.group} onchange={(e) => app.set({ group: e.target.checked, folders: false })}> Group by device</label>
-      <label><input type="checkbox" checked={app.settings.folders} onchange={(e) => app.set({ folders: e.target.checked, group: false })}> Group by folder</label>
+      <label><input type="checkbox" checked={app.settings.group} onchange={(e) => group(e, 'group')}> Group by device</label>
+      <label><input type="checkbox" checked={app.settings.folders} onchange={(e) => group(e, 'folders')}> Group by folder</label>
+      <label><input type="checkbox" checked={app.settings.brands} onchange={(e) => group(e, 'brands')}> Group by brand</label>
       {#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}</div>
     {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><BulkDevice items={picked} /><DefaultButtons items={picked} />{/if}</div>{/if}
 

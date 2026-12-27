@@ -7,7 +7,7 @@
   import PdfPage from './PdfPage.svelte';
   let { id, at } = $props();
   const m = $derived(app.byId.get(id));
-  let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state('fit'), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(window.innerWidth > 1000);
+  let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state('height'), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(window.innerWidth > 1000);
   let q = $state(''), found = $state.raw(null), looking = $state(false), label = $state(null);
   const hint = app.hint; app.hint = ''; // The words that led here from a search inside manuals.
   let unlock = $state.raw(null), password = $state('');
@@ -66,7 +66,7 @@
   function keys(e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); box.focus(); box.select(); return; }
     if (e.target.closest?.('input, textarea, select') || e.altKey) return;
-    if (e.ctrlKey || e.metaKey) { if (['+', '='].includes(e.key)) { e.preventDefault(); zoomBy(1.2); } else if (e.key === '-') { e.preventDefault(); zoomBy(1 / 1.2); } else if (e.key === '0') { e.preventDefault(); zoom = 'fit'; } return; }
+    if (e.ctrlKey || e.metaKey) { if (['+', '='].includes(e.key)) { e.preventDefault(); zoomBy(1.2); } else if (e.key === '-') { e.preventDefault(); zoomBy(1 / 1.2); } else if (e.key === '0') { e.preventDefault(); zoom = 'height'; } return; }
     const to = { ArrowRight: page + 1, PageDown: page + 1, ArrowLeft: page - 1, PageUp: page - 1, Home: 1, End: total }[e.key];
     if (to !== undefined) { e.preventDefault(); turn(to); } else if (e.key === '/') { e.preventDefault(); box.focus(); } else if (e.key === 'Escape') go('#/');
   }

@@ -1,13 +1,13 @@
 // All reads and writes of the library's SQLite database. Shared by the helper (Node's SQLite) and the website (SQLite inside the browser).
 
 export const DEFAULT_SETTINGS = {
-  theme: 'system', border: 'auto', view: 'large', sort: 'name', group: false, folders: false, // group: by device. folders: by folder.
+  theme: 'system', border: 'auto', view: 'large', sort: 'name', group: false, folders: false, brands: false, // Grouping: group is by device, folders by folder, brands by brand.
   leftOpen: true, rightOpen: true,
   pauseHidden: true, pauseGames: true, games: [], paused: false,
   phoneEnabled: false, pcEnabled: false, phonePin: null, // One PIN for both.
 };
 // Settings that a backup carries. Phone access is left out on purpose.
-const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'games'];
+const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'games'];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS manuals (

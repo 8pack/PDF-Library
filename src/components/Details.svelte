@@ -46,7 +46,7 @@
       {#if fromFolder.length}<span class="cap">From folder</span><div class="row">{#each fromFolder as t (t.id)}<span class="chip mini" style={tint(t)}>{t.name}</span>{/each}</div>{/if}
       {#if fixed.length}<span class="cap">From this website</span><div class="row">{#each fixed as t (t.id)}<span class="chip mini" style={tint(t)}><TagIcon tag={t} size={12} />{t.name}</span>{/each}</div>{/if}
       <details open><summary>Product info</summary><div class="col">
-        <Field label="Brand" value={one.brand} onsave={(v) => app.update(one.id, { brand: v })} />
+        <Field label="Brand" value={one.brand} placeholder="Used by Group by brand" onsave={(v) => app.update(one.id, { brand: v })} />
         <Field label="Model number" value={one.model} onsave={(v) => app.update(one.id, { model: v })} />
         <Field label="Device" value={one.device} placeholder="Used by Group by device" onsave={(v) => app.update(one.id, { device: v })} />
         <Field label="Warranty ends" type="date" value={one.warranty} onsave={(v) => app.update(one.id, { warranty: v })} />
