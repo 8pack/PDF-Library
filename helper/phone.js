@@ -67,7 +67,7 @@ export class Phone {
     if (p === '/api/library') {
       const s = this.store.settings();
       if (this.pc) return json(res, {
-        settings: Object.fromEntries(['theme', 'border', 'view', 'sort', 'group', 'leftOpen', 'rightOpen'].map((k) => [k, s[k]])), tags: this.store.tags(),
+        settings: Object.fromEntries(['theme', 'border', 'view', 'sort', 'group', 'folders', 'leftOpen', 'rightOpen'].map((k) => [k, s[k]])), tags: this.store.tags(),
         folders: this.store.folders().map(({ path, ...f }) => f), manuals: this.store.manuals().map(({ path, copies, ...m }) => m),
       });
       return json(res, {

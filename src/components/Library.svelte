@@ -2,6 +2,8 @@
   import { onMount, tick } from 'svelte';
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { groupByDevice, inNav, matcher, sorters, warning } from '../lib/filter.js';
+  import { groupByFolder } from '../lib/folders.js';
+  import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
   import AddTag from './AddTag.svelte';
@@ -27,7 +29,14 @@
     for (const m of app.manuals) { const tags = app.allTags(m); if (passes(m, tags) && match(m, tags)) out.push({ ...m, all: tags, warn: warning(m) }); }
     return out.sort(sorters[app.nav === 'recent' ? 'recent' : app.settings.sort] ?? sorters.name);
   });
-  const groups = $derived(app.settings.group ? groupByDevice(items) : [{ title: '', items }]);
+  const groups = $derived(app.settings.folders ? groupByFolder(items, app.folders, app.nav) : app.settings.group ? groupByDevice(items).map((g) => ({ ...g, key: g.title })) : [{ key: '', title: '', items }]);
+  const indent = (g, by = 20) => Math.min(g.depth ?? 0, 6) * by;
+  function jump(id) {
+    const el = document.getElementById('folder-' + id);
+    if (!el) return;
+    glide(main, el, main.querySelector('.top').offsetHeight + 8);
+    el.focus({ preventScroll: true });
+  }
   const order = $derived(groups.flatMap((g) => g.items.map((m) => m.id)));
   const picked = $derived([...app.picked].map((i) => app.byId.get(i)).filter(Boolean));
   const results = $derived(inside.map((r) => ({ ...r, m: app.byId.get(r.id) })).filter((r) => r.m && passes(r.m, app.allTags(r.m))));
@@ -110,6 +119,7 @@
 <svelte:window onkeydown={keys} />
 
 {#snippet bars(open, dir)}<span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${-45 * dir}deg) scaleX(.55)` : 'translateY(-6px)'}"></span><span class="bar" style="opacity:{open ? 0 : 1}"></span><span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${45 * dir}deg) scaleX(.55)` : 'translateY(6px)'}"></span>{/snippet}
+{#snippet heading(g)}{#if g.to !== undefined}<button class="goto" onclick={() => jump(g.to)}>Go to subfolder {g.title} <span aria-hidden="true">→</span></button>{:else}<h2 class={['group', { sub: g.depth }]} id={g.depth === 0 ? g.key : undefined} tabindex="-1" title={g.path}>{g.title}</h2>{/if}{/snippet}
 {#snippet chips(m)}{#each m.all as t (t.id)}<button class="chip mini" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} title="Filter by {t.name}" onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} size={12} />{t.name}</button>{/each}{/snippet}
 
 <div class={['app', { narrow }]}>
@@ -127,29 +137,30 @@
     <ViewSlider />
     <div class="row" style="gap:12px"><span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>
       <label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
-      <label><input type="checkbox" checked={app.settings.group} onchange={(e) => app.set({ group: e.target.checked })}> Group by device</label>
+      <label><input type="checkbox" checked={app.settings.group} onchange={(e) => app.set({ group: e.target.checked, folders: false })}> Group by device</label>
+      <label><input type="checkbox" checked={app.settings.folders} onchange={(e) => app.set({ folders: e.target.checked, group: false })}> Group by folder</label>
       {#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}</div>
     {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><DefaultButtons items={picked} />{/if}</div>{/if}
 
     {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : app.manuals.length ? 'No manuals found' : app.status?.busy ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p>{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}</div>{/if}
 
     {#if items.length && view.key === 'details'}
-      <div style="overflow-x:auto"><table><thead><tr class="muted"><th>Name</th><th>Folder</th><th>Pages</th><th>Tags</th></tr></thead>
-        {#each groups as g (g.title)}<tbody>{#if g.title}<tr><th colspan="4"><h2 class="group">{g.title}</h2></th></tr>{/if}
+      <div style="overflow-x:auto;flex:none"><table><thead><tr class="muted"><th>Name</th><th>Folder</th><th>Pages</th><th>Tags</th></tr></thead>
+        {#each groups as g (g.key)}<tbody style="--in:{8 + indent(g)}px">{#if g.title}<tr><th colspan="4">{@render heading(g)}</th></tr>{/if}
           {#each g.items as m (m.id)}<tr class={{ sel: app.picked.has(m.id), dim: m.state !== 'ok' }}><td><div class="row" style="flex-wrap:nowrap"><Star manual={m} size={16} />
             <button class="plain name" data-card={m.id} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} oncontextmenu={(e) => context(e, m)}>{m.name}{#if m.warn}<br><small class="warn">{m.warn}</small>{/if}</button></div></td>
             <td>{m.folder}</td><td>{m.pages ?? ''}</td><td>{@render chips(m)}</td></tr>{/each}</tbody>{/each}
       </table></div>
     {:else}
-      {#each groups as g (g.title)}{#if g.title}<h2 class="group">{g.title}</h2>{/if}
-        <div class={['grid', { rows: view.row }]} style="grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
+      {#each groups as g (g.key)}{#if g.title}<div style="margin-left:{indent(g)}px">{@render heading(g)}</div>{/if}
+        {#if g.items.length}<div class={['grid', { rows: view.row }]} style="margin-left:{indent(g)}px;grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
           {#each g.items as m (m.id)}<div class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok' }]}>
             <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
               <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} /></span>
               <span class="name break">{m.name}{#if m.warn}<br><small class="warn">{m.warn}</small>{/if}</span></button>
             {#if view.chips && m.all.length}<span class="chips">{@render chips(m)}</span>{/if}
             <Star manual={m} class="corner" /></div>{/each}
-        </div>{/each}
+        </div>{/if}{/each}
     {/if}
 
     {#if results.length}<section id="inside" class="col"><h2>Inside manuals</h2>
@@ -179,7 +190,8 @@
   .toggle { position: relative; flex: none; width: 44px; height: 44px; padding: 0; }
   .bar { position: absolute; left: 12px; top: 20px; width: 18px; height: 2px; border-radius: 2px; background: currentColor; transition: transform .25s ease, opacity .25s ease; }
   .bulk { padding: 10px; background: var(--panel); border-radius: 8px; } .none { padding: 48px; text-align: center; }
-  .group { font-size: 15px; margin-top: 4px; }
+  .group { font-size: 15px; margin-top: 4px; overflow-wrap: anywhere; } .group.sub { font-size: 14px; color: var(--muted); } .group:focus:not(:focus-visible) { outline: none; }
+  .goto { min-height: 32px; padding: 0 12px; font-size: 13px; text-align: left; }
   .grid { display: grid; gap: 18px; align-items: start; } .grid.rows { gap: 10px; }
   .card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; overflow: hidden; content-visibility: auto; contain-intrinsic-size: auto 300px; }
   .card.sel { background: var(--sel); border-color: var(--accent); } .dim { opacity: .55; }
@@ -187,7 +199,7 @@
   .body .name { padding: 0 10px; } .thumb { flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--thumb); }
   .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 0 10px 12px; margin-top: -4px; }
   .rows .card { flex-direction: row; padding: 10px 44px 10px 12px; contain-intrinsic-size: auto 50px; } .rows .body { flex: 1; width: auto; flex-direction: row; padding: 0; text-align: left; } .rows .thumb { border-radius: 4px; } .rows .chips { padding: 0; margin: 0; max-width: 50%; justify-content: flex-end; }
-  table { width: 100%; border-collapse: collapse; } td, th { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; } tr.sel { background: var(--sel); } td .name { text-align: left; user-select: none; }
+  table { width: 100%; border-collapse: collapse; } td, th { padding: 8px; } tbody :is(td, th):first-child { padding-left: var(--in); } td, th { border-bottom: 1px solid var(--line); text-align: left; } tr.sel { background: var(--sel); } td .name { text-align: left; user-select: none; }
   .hit { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-align: left; background: var(--card); border-color: var(--line); } #inside { scroll-margin-top: 70px; margin-top: 8px; }
   [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 390px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   [role=menuitem] { text-align: left; border: 0; background: none; } [role=menuitem]:hover:not(:disabled) { background: var(--active); } details { padding: 0 12px; } details .row { padding-bottom: 8px; }

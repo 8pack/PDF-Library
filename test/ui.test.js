@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { edges, fitScale, linkBox, nextStop } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
+import { groupByFolder } from '../src/lib/folders.js';
 import { sameTag, saveTag } from '../src/lib/tags.js';
 import { setup, until } from './util.js';
 
@@ -19,6 +20,20 @@ test('links sit in the right place on the page, also when it is turned', async (
   const p = await (await task.promise).getPage(1), [, , W, H] = p.view;
   assert.deepEqual(linkBox(p.getViewport({ scale: 2, rotation: 0 }), [10, 20, 40, 30]), { x: 20, y: (H - 30) * 2, w: 60, h: 20 });
   assert.deepEqual(linkBox(p.getViewport({ scale: 1, rotation: 180 }), [10, 20, 40, 30]), { x: W - 40, y: 20, w: 30, h: 10 });
+});
+test('grouping by folder indents subfolders and links to the ones added themselves', () => {
+  const show = (l, f, p) => groupByFolder(l, f, p).map((g) => '  '.repeat(g.depth) + (g.to === undefined ? g.title + ':' + g.items.map((m) => m.id) : '> ' + g.title));
+  const F = (id, name, path, more) => ({ id, name, path, kind: 'folder', ...more }), M = (id, path, copies = []) => ({ id, path, copies });
+  const pc = [F(1, 'Manuals', 'D:\\Manuals'), F(2, 'Golf', 'D:\\manuals\\Car\\Golf'), F(3, 'Default', 'C:\\App\\default', { kind: 'default' }), F(4, 'Man', 'D:\\Man')];
+  const list = [M(1, 'D:\\Manuals\\a.pdf'), M(2, 'D:\\Manuals\\Car\\Golf\\b.pdf'), M(3, 'D:\\Manuals\\Audio\\Old\\c.pdf', ['C:\\App\\default\\c.pdf']), M(4, 'D:\\Man\\d.pdf'), M(5, 'D:\\Manuals\\Car\\e.pdf'), M(6, 'C:\\App\\default\\f.pdf')];
+  assert.deepEqual(show(list, pc), ['Default:6', 'Golf:2', 'Man:4', 'Manuals:1', '  Audio:', '    Old:3', '  Car:5', '    > Golf']);
+  assert.deepEqual(show(list, pc, 3).slice(0, 1), ['Default:3,6'], 'a PDF with copies goes under the folder being looked at');
+  assert.deepEqual(show([list[0]], pc), ['Manuals:1'], 'no button to a folder that isn’t listed');
+  assert.deepEqual(show([list[1]], pc), ['Golf:2', 'Manuals:', '  Car:', '    > Golf']);
+  assert.deepEqual(show([M(1, 'D:\\x.pdf')], [F(1, 'Drive', 'D:\\')]), ['Drive:1']);
+  // The website: no real paths, and the outer folder's list holds the inner one's files too.
+  const site = [F(1, 'Books', 'Books'), F(2, 'VW', 'VW', { within: { id: 1, path: 'Car/VW' } })];
+  assert.deepEqual(show([M(1, 'Books/Car/VW/Old/a.pdf', ['VW/Old/a.pdf']), M(2, 'Books/Car/b.pdf')], site), ['Books:', '  Car:2', '    > VW', 'VW:', '  Old:1']);
 });
 test('arrows move most of a screen, stop at the edge, then change page', () => {
   const b = { clientHeight: 1000, scrollHeight: 2000, scrollTop: 0 };

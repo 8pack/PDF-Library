@@ -20,3 +20,24 @@ export function linkBox(viewport, [x1, y1, x2, y2]) {
   const [a, b] = viewport.convertToViewportPoint(x1, y1), [c, d] = viewport.convertToViewportPoint(x2, y2);
   return { x: Math.min(a, c), y: Math.min(b, d), w: Math.abs(c - a), h: Math.abs(d - b) };
 }
+let stopGlide = null;
+/**
+ * Scrolls box until el is `gap` below its top, in the time the side panels take to open. Cards get their real height only once
+ * they come into view, so the distance is measured again on every frame.
+ */
+export function glide(box, el, gap = 0, ms = 250) {
+  stopGlide?.();
+  const left = (t) => (1 - t) ** 3, off = () => el.getBoundingClientRect().top - box.getBoundingClientRect().top - gap;
+  const quick = matchMedia('(prefers-reduced-motion: reduce)').matches, start = performance.now(), stops = ['wheel', 'pointerdown', 'keydown'];
+  let was = 1, still = 0, frame;
+  const stop = stopGlide = () => { cancelAnimationFrame(frame); for (const s of stops) removeEventListener(s, stop, true); if (stopGlide === stop) stopGlide = null; };
+  for (const s of stops) addEventListener(s, stop, true); // The person takes over.
+  const step = (now) => {
+    if (!el.isConnected) return stop();
+    const t = quick ? 1 : Math.min(1, Math.max(0, (now - start) / ms)), to = left(t);
+    if (was > 0) box.scrollTop += off() * (1 - to / was); else { if (Math.abs(off()) > 1) box.scrollTop += off(); still++; }
+    was = to;
+    if (still > 8) stop(); else frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+}

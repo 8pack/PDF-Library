@@ -28,6 +28,23 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     };
   };
   const checkFolders = () => Promise.all(store.all('SELECT id FROM folders').map(async ({ id }) => { if (await sources.get(id)?.reachable()) store.offline.delete(id); else store.offline.add(id); }));
+  /** Which chosen folder is inside which other one. A browser gives no paths, but it can say this. */
+  const pairs = new WeakMap();
+  async function nested(list) {
+    const at = (f) => sources.get(f.id)?.handle;
+    return Promise.all(list.map(async (f) => {
+      if (!at(f) || f.kind !== 'folder') return f;
+      if (!pairs.has(at(f))) pairs.set(at(f), new WeakMap());
+      const known = pairs.get(at(f));
+      let best = null;
+      for (const p of list) if (p !== f && p.kind === 'folder' && at(p)) {
+        if (!known.has(at(p))) known.set(at(p), await at(p).resolve(at(f)).catch(() => null));
+        const names = known.get(at(p));
+        if (names?.length && !(best?.length <= names.length)) best = Object.assign([...names], { id: p.id });
+      }
+      return best ? { ...f, within: { id: best.id, path: best.join('/') } } : f;
+    }));
+  }
   function freePath(name) {
     const clean = String(name || 'Folder').replace(/[/\\]/g, ' ').trim().slice(0, 100) || 'Folder';
     let p = clean;
@@ -161,12 +178,12 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
 
   // ---- requests
   const { manualId, tagIds, routes: shared } = libraryRoutes({ store, emit, kick: () => jobs.kick() });
-  const SETTINGS = { string: ['theme', 'border', 'view', 'sort'], boolean: ['group', 'leftOpen', 'rightOpen', 'pauseHidden', 'paused'] };
+  const SETTINGS = { string: ['theme', 'border', 'view', 'sort'], boolean: ['group', 'folders', 'leftOpen', 'rightOpen', 'pauseHidden', 'paused'] };
   const routes = [
     ...shared,
     ['GET', /^\/api\/library$/, async () => {
       await checkFolders();
-      return { folders: store.folders().filter((f) => f.kind === 'folder' || f.count), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), fixed: fixedTags() };
+      return { folders: await nested(store.folders().filter((f) => f.kind === 'folder' || f.count)), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), fixed: fixedTags() };
     }],
     ['POST', /^\/api\/folders$/, ({ body }) => addFolder(body)],
     ['GET', /^\/api\/folders\/(\d+)\/handle$/, ({ id }) => sources.get(id)?.handle ?? null],

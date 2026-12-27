@@ -147,7 +147,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   async function changeSettings(p) {
     const out = {}, s = store.settings();
     for (const k of ['theme', 'border', 'view', 'sort']) if (typeof p[k] === 'string') out[k] = p[k].slice(0, 30);
-    for (const k of ['group', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'paused']) if (typeof p[k] === 'boolean') out[k] = p[k];
+    for (const k of ['group', 'folders', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'paused']) if (typeof p[k] === 'boolean') out[k] = p[k];
     if (Array.isArray(p.games)) out.games = [...new Set(p.games.map((g) => String(g).trim().slice(0, 120)).filter(Boolean))].slice(0, 200);
     if (p.phonePin !== undefined) {
       if (!/^\d{6}$/.test(String(p.phonePin))) throw fail(400, 'Use exactly 6 digits for the PIN.');
