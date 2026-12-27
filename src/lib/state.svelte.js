@@ -19,7 +19,7 @@ export const go = (hash) => { location.hash = hash; };
 export const openAt = (id, page) => go(`#/view/${id}${page ? '/' + page : ''}`);
 
 class App {
-  ready = $state(false); down = $state(false); locked = $state(false);
+  ready = $state(false); down = $state(false); restarting = $state(false); locked = $state(false);
   folders = $state.raw([]); tags = $state.raw([]); manuals = $state.raw([]);
   settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({}); pcs = $state.raw({});
   route = $state.raw({ page: 'library' });
@@ -80,6 +80,21 @@ class App {
       api('POST', '/visible', { client, visible: !document.hidden }).catch(() => {});
       if (!document.hidden && this.stale) this.refresh();
     });
+  }
+
+  /** Swaps the helper for a new one, then reloads so that changes to the page show too. */
+  async restart() {
+    if (this.restarting) return;
+    this.restarting = true;
+    try {
+      const { id } = await api('POST', '/restart', {}).catch((e) => { throw e.status === 404 ? new Error('This needs one last restart by hand: press Stop the helper, then open Personal PDF Library from its desktop shortcut.') : e; });
+      for (const end = Date.now() + 20000; Date.now() < end;) {
+        await new Promise((r) => setTimeout(r, 400));
+        const now = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(2000) }).then((r) => r.json()).catch(() => null);
+        if (now?.id && now.id !== id) return location.reload();
+      }
+      throw new Error('The helper didn’t come back. Open Personal PDF Library from its desktop shortcut.');
+    } catch (e) { this.restarting = false; this.say(e.message); }
   }
 
   async set(patch) {

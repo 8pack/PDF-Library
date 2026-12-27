@@ -23,7 +23,8 @@
 
 <svelte:window onhashchange={route} ondragover={over} ondragleave={leave} ondrop={drop} />
 
-{#if app.down}<div class="down" role="alert">{viewing ? 'The main PC isn’t answering. Check that it is on and Personal PDF Library is open there. This page will reconnect.' : 'The helper isn’t running. Open Personal PDF Library from its desktop shortcut, and this page will reconnect.'}</div>{/if}
+{#if app.restarting}<div class="down" role="status">Restarting the helper… This page will reload by itself.</div>
+{:else if app.down}<div class="down" role="alert">{viewing ? 'The main PC isn’t answering. Check that it is on and Personal PDF Library is open there. This page will reconnect.' : 'The helper isn’t running. Open Personal PDF Library from its desktop shortcut, and this page will reconnect.'}</div>{/if}
 {#if app.locked}<Lock />
 {:else if app.ready}
   {#if app.route.page === 'settings'}<Settings section={app.route.section} />

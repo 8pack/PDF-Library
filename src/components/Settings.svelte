@@ -74,7 +74,7 @@
       <div class="row"><a class="button" href="/api/backup" download>Export backup</a><button onclick={() => file.click()}>Import backup…</button><input type="file" accept=".json,application/json" hidden bind:this={file} onchange={restore}></div>
       <span class="muted">Importing puts back the details of every manual in the backup and leaves other manuals alone. What you have now is first saved to data\backups.</span>
       <h2 style="margin-top:16px">Helper</h2>
-      {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div><button onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}
+      {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div class="row"><button disabled={app.restarting} onclick={() => app.restart()}>{app.restarting ? 'Restarting…' : 'Restart the helper'}</button><button disabled={app.restarting} onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}
     {:else if section === 'phone'}
       <h1>Phone and other PCs</h1>
       <span>Read your manuals on your phone or another PC in your home. They can look, search and read, but change nothing. The same PIN opens both.</span>

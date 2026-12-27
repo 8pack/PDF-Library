@@ -3,12 +3,12 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const port = Number(process.env.ML_PORT) || 4817, home = `http://127.0.0.1:${port}/`, root = path.join(import.meta.dirname, '..');
+const port = Number(process.env.ML_PORT) || 4817, home = `http://127.0.0.1:${port}/`, root = path.join(import.meta.dirname, '..'), data = process.env.ML_DATA || path.join(root, 'data');
 const running = async () => { try { return (await (await fetch(home + 'api/health', { signal: AbortSignal.timeout(1000) })).json()).app === 'manual-library'; } catch { return false; } };
 
 if (!(await running())) {
-  fs.mkdirSync(path.join(root, 'data'), { recursive: true });
-  const log = fs.openSync(path.join(root, 'data', 'helper.log'), 'w');
+  fs.mkdirSync(data, { recursive: true });
+  const log = fs.openSync(path.join(data, 'helper.log'), 'w');
   spawn(process.execPath, [path.join(import.meta.dirname, 'main.js')], { cwd: root, detached: true, windowsHide: true, stdio: ['ignore', log, log] }).unref();
   for (let i = 0; i < 60 && !(await running()); i++) await new Promise((r) => setTimeout(r, 250));
 }

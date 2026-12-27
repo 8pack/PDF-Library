@@ -29,6 +29,15 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
 
   const library = async () => ({ folders: store.folders(), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), phone: phone.info(), pcs: pcs.info() });
   let picking = null; // Set while the folder window is open.
+  let leaving = false; // Set once a stop or restart has begun.
+  const startId = randomUUID(); // Lets the page tell a restarted helper from the one it replaced.
+  /** Answers first, then closes everything. `again` asks whoever started this helper for a new one. */
+  function leave(again) {
+    if (leaving) throw fail(409, 'The helper is already stopping or restarting.');
+    leaving = true;
+    setTimeout(async () => { try { await close(); } catch (e) { console.error('Closing failed:', e); } onQuit(again); }, 200);
+    return { id: startId };
+  }
   const need = (v, msg) => { if (!v) throw fail(400, msg); return v; };
   const ids = (v) => (Array.isArray(v) ? v.filter(Number.isInteger) : []);
   const tagIds = (v) => (Array.isArray(v) ? v : []).map((t) => (typeof t === 'string' ? store.ensureTag(t) : t)).filter(Number.isInteger);
@@ -165,7 +174,8 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
       jobs.kick();
       return { restored: r.restored, folders: r.folders.length };
     }],
-    ['POST', /^\/api\/quit$/, () => { setTimeout(async () => { await close(); onQuit(); }, 200); }],
+    ['POST', /^\/api\/quit$/, () => leave(false)],
+    ['POST', /^\/api\/restart$/, async ({ req }) => { await readJson(req); return leave(true); }],
   ];
 
   async function handle(req, res) {
@@ -175,7 +185,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     if (!['127.0.0.1:' + own, 'localhost:' + own].includes(req.headers.host)) throw fail(403, 'Not allowed.');
     const origin = req.headers.origin, site = req.headers['sec-fetch-site'];
     if (origin && !['http://127.0.0.1:' + own, 'http://localhost:' + own].includes(origin)) throw fail(403, 'Not allowed.');
-    if (p === '/api/health') return json(res, { app: 'manual-library' });
+    if (p === '/api/health') return json(res, { app: 'manual-library', id: startId });
     if (p.startsWith('/api/') && site && site !== 'same-origin' && site !== 'none') throw fail(403, 'Not allowed.');
     if (!p.startsWith('/api/')) { if (req.method !== 'GET' && req.method !== 'HEAD') throw fail(405, 'Not allowed.'); return sendStatic(req, res, dist, p, 'index.html'); }
     if (p === '/api/events' && req.method === 'GET') return listen(req, res, url.searchParams.get('client') || randomUUID());

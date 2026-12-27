@@ -2,7 +2,7 @@
 
 Your PDF manuals in one place: tagged, searchable inside, and kept on this laptop.
 
-**Open it** with the *Personal PDF Library* shortcut on the desktop. It starts a small helper program and opens the app window. Nothing starts with Windows. To stop the helper, use Settings → Performance and backup → Stop the helper.
+**Open it** with the *Personal PDF Library* shortcut on the desktop. It starts a small helper program and opens the app window. Nothing starts with Windows. To stop the helper, use Settings → Performance and backup → Stop the helper. **Restart the helper**, beside it, starts a fresh one and reloads the page.
 
 ## First things to do
 

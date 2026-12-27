@@ -20,6 +20,8 @@ test('refuses other websites, other names and files outside the folders', async 
   assert.equal((await raw(port, 'GET', '/api/library', { host: 'evil.example:' + port })).status, 403, 'DNS rebinding');
   assert.equal((await raw(port, 'GET', '/api/library', { host, 'sec-fetch-site': 'cross-site' })).status, 403);
   assert.equal((await raw(port, 'PATCH', '/api/settings', { ...J, origin: 'https://evil.example' }, '{"theme":"x"}')).status, 403);
+  assert.equal((await raw(port, 'POST', '/api/restart', { ...J, origin: 'https://evil.example' }, '{}')).status, 403);
+  assert.equal((await raw(port, 'POST', '/api/restart', { host, 'content-type': 'text/plain' }, '{}')).status, 415);
   assert.equal((await raw(port, 'POST', '/api/tags', { host, 'content-type': 'text/plain' }, '{"name":"x"}')).status, 415);
   for (const p of ['/..%2fpackage.json', '/..%5cpackage.json', '/%2e%2e/package.json', '/../package.json', '/C:%5cWindows%5cwin.ini']) assert.notEqual((await raw(port, 'GET', p, { host })).status, 200, p);
   const file = `/api/manuals/${m.id}/file`, all = fs.readFileSync(f);
@@ -50,7 +52,7 @@ test('the phone page needs the PIN and can change nothing', async (t) => {
   assert.equal(JSON.parse(lib.body).manuals.length, 1); assert.ok(!lib.body.toString().includes(x.dir.split(path.sep).pop()), 'no file paths');
   assert.equal((await raw(port, 'GET', `/api/manuals/${m.id}/file`, { host, cookie })).status, 200);
   const before = JSON.stringify(await x.api('GET', '/backup').then(({ exportedAt, ...b }) => b));
-  for (const [me, p] of [['PATCH', '/api/manuals/' + m.id], ['POST', '/api/manuals/bulk'], ['DELETE', '/api/manuals/' + m.id], ['PATCH', '/api/settings'], ['POST', '/api/backup'], ['POST', '/api/inbox?name=a.pdf'], ['POST', '/api/quit'], ['POST', '/api/pick-folder']]) assert.equal((await raw(port, me, p, { ...J, cookie }, '{"favourite":true}')).status, 405, p);
+  for (const [me, p] of [['PATCH', '/api/manuals/' + m.id], ['POST', '/api/manuals/bulk'], ['DELETE', '/api/manuals/' + m.id], ['PATCH', '/api/settings'], ['POST', '/api/backup'], ['POST', '/api/inbox?name=a.pdf'], ['POST', '/api/quit'], ['POST', '/api/restart'], ['POST', '/api/pick-folder']]) assert.equal((await raw(port, me, p, { ...J, cookie }, '{"favourite":true}')).status, 405, p);
   assert.notEqual((await raw(port, 'GET', '/api/backup', { host, cookie })).status, 200);
   assert.equal(JSON.stringify(await x.api('GET', '/backup').then(({ exportedAt, ...b }) => b)), before);
   for (let i = 0; i < 5; i++) await raw(port, 'POST', '/api/login', J, '{"pin":"111111"}');
@@ -84,7 +86,7 @@ test('other PCs need the PIN, can change nothing, and are switched on by themsel
   assert.ok(!('games' in l.settings) && !('phonePinSet' in l.settings));
   assert.deepEqual(JSON.parse((await raw(port, 'GET', `/api/manuals/${m.id}/find?q=network`, { host, cookie })).body), { ready: true, pages: [{ page: 1, hits: 1 }] });
   const before = JSON.stringify(await x.api('GET', '/backup').then(({ exportedAt, ...b }) => b));
-  for (const [me, p] of [['PATCH', '/api/manuals/' + m.id], ['POST', '/api/manuals/bulk'], ['POST', `/api/manuals/${m.id}/saved`], ['POST', `/api/manuals/${m.id}/reveal`], ['DELETE', '/api/manuals/' + m.id], ['POST', '/api/tags'], ['POST', '/api/folders'], ['PATCH', '/api/settings'], ['POST', '/api/backup'], ['POST', '/api/inbox?name=a.pdf'], ['POST', '/api/quit'], ['POST', '/api/pick-folder']]) assert.equal((await raw(port, me, p, { ...J, cookie }, '{"favourite":true}')).status, 405, p);
+  for (const [me, p] of [['PATCH', '/api/manuals/' + m.id], ['POST', '/api/manuals/bulk'], ['POST', `/api/manuals/${m.id}/saved`], ['POST', `/api/manuals/${m.id}/reveal`], ['DELETE', '/api/manuals/' + m.id], ['POST', '/api/tags'], ['POST', '/api/folders'], ['PATCH', '/api/settings'], ['POST', '/api/backup'], ['POST', '/api/inbox?name=a.pdf'], ['POST', '/api/quit'], ['POST', '/api/restart'], ['POST', '/api/pick-folder']]) assert.equal((await raw(port, me, p, { ...J, cookie }, '{"favourite":true}')).status, 405, p);
   for (const p of ['/api/backup', '/api/programs', '/api/events']) assert.equal((await raw(port, 'GET', p, { host, cookie })).status, 404, p);
   assert.equal(JSON.stringify(await x.api('GET', '/backup').then(({ exportedAt, ...b }) => b)), before);
   await x.api('PATCH', '/settings', { phonePin: '271828' });
