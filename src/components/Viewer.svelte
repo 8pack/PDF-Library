@@ -1,0 +1,119 @@
+<script>
+  import { onMount, untrack } from 'svelte';
+  import { api, app, go, plural } from '../lib/state.svelte.js';
+  import { contents, openPdf, pdfjs } from '../lib/pdf.js';
+  import { tint } from '../lib/icons.js';
+  import AddTag from './AddTag.svelte';
+  import PdfPage from './PdfPage.svelte';
+  let { id, at } = $props();
+  const m = $derived(app.byId.get(id));
+  let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state('fit'), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(window.innerWidth > 1000);
+  let q = $state(''), found = $state.raw(null), looking = $state(false), label = $state(null);
+  const hint = app.hint; app.hint = ''; // The words that led here from a search inside manuals.
+  let unlock = $state.raw(null), password = $state('');
+
+  onMount(() => {
+    const task = openPdf(id);
+    task.onPassword = (answer, why) => { unlock = { answer, wrong: why === pdfjs.PasswordResponses.INCORRECT_PASSWORD }; };
+    task.promise.then(async (p) => {
+      total = p.numPages; page = clamp(at ?? m?.lastPage ?? 1); pdf = p;
+      app.update(id, { opened: true, lastPage: page });
+      outline = await contents(p).catch(() => []);
+    }).catch((e) => { if (e.name !== 'AbortException' && !/destroyed/i.test(e.message)) problem = 'This manual can’t be opened. If it is on another drive, plug the drive in. The file may also be damaged.'; });
+    return () => { task.destroy(); clearTimeout(saver); if (pdf) keep(); };
+  });
+  const clamp = (n) => Math.min(Math.max(1, Math.trunc(n) || 1), total || 1);
+  $effect(() => { const n = at; untrack(() => { if (n && total && n !== page) turn(n); }); });
+
+  let saver;
+  const keep = () => { if (m && m.lastPage !== page) api('PATCH', '/manuals/' + id, { lastPage: page }).catch(() => {}); };
+  function turn(n, where = 'top') {
+    n = clamp(n);
+    if (n === page) return;
+    page = n; label = null; sheet?.scrollTo(where);
+    clearTimeout(saver); saver = setTimeout(keep, 800); // Reopens here next time.
+  }
+  const zoomBy = (f) => { zoom = Math.min(5, Math.max(0.25, Math.round(scale * f * 20) / 20)); };
+  const savedHere = $derived(m?.saved.find((s) => s.page === page));
+  const heading = $derived(outline.findLast((o) => o.page <= page)?.title);
+
+  async function save(e) { e.preventDefault(); await app.try(async () => app.patch(await api('POST', `/manuals/${id}/saved`, { page, label }))); label = null; }
+  async function unsave(s) { await app.try(async () => { app.patch(await api('DELETE', `/manuals/${id}/saved/${s.id}`)); app.say(`Removed “${s.label}”`, () => app.try(async () => app.patch(await api('POST', `/manuals/${id}/saved`, { page: s.page, label: s.label })))); }); }
+
+  let run = 0;
+  async function search() {
+    const mine = ++run, needle = q.trim();
+    if (!needle) { found = null; looking = false; return; }
+    looking = true;
+    let hits = [];
+    const r = await api('GET', `/manuals/${id}/find?q=${encodeURIComponent(needle)}`).catch(() => ({ ready: false }));
+    if (mine !== run) return;
+    if (r.ready) hits = r.pages;
+    else { // Not indexed yet, so read the pages here.
+      const plain = needle.toLowerCase().replace(/\s+/g, ' ');
+      for (let n = 1; n <= total && mine === run; n++) { const c = await (await pdf.getPage(n)).getTextContent(), k = c.items.map((i) => (i.str ?? '') + (i.hasEOL ? ' ' : '')).join('').toLowerCase().replace(/\s+/g, ' ').split(plain).length - 1; if (k) hits.push({ page: n, hits: k }); }
+    }
+    if (mine !== run) return;
+    found = { needle, hits }; looking = false;
+    if (hits.length) turn((hits.find((h) => h.page >= page) ?? hits[0]).page);
+  }
+  function step(d) {
+    if (!found?.hits.length) return;
+    const h = found.hits;
+    turn((d > 0 ? h.find((x) => x.page > page) ?? h[0] : h.findLast((x) => x.page < page) ?? h.at(-1)).page);
+  }
+  function findKey(e) { if (e.key === 'Enter') { if (found?.needle === q.trim()) step(e.shiftKey ? -1 : 1); else search(); } else if (e.key === 'Escape') { q = ''; found = null; run++; looking = false; box.blur(); } }
+  function keys(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); box.focus(); box.select(); return; }
+    if (e.target.closest?.('input, textarea, select') || e.altKey) return;
+    if (e.ctrlKey || e.metaKey) { if (['+', '='].includes(e.key)) { e.preventDefault(); zoomBy(1.2); } else if (e.key === '-') { e.preventDefault(); zoomBy(1 / 1.2); } else if (e.key === '0') { e.preventDefault(); zoom = 'fit'; } return; }
+    const to = { ArrowRight: page + 1, PageDown: page + 1, ArrowLeft: page - 1, PageUp: page - 1, Home: 1, End: total }[e.key];
+    if (to !== undefined) { e.preventDefault(); turn(to); } else if (e.key === '/') { e.preventDefault(); box.focus(); } else if (e.key === 'Escape') go('#/');
+  }
+</script>
+<svelte:window onkeydown={keys} />
+<div class="viewer">
+  <header>
+    <a href="#/">← Library</a><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>
+    <strong class="grow name">{m?.name ?? ''}</strong>
+    <button onclick={() => turn(page - 1)} disabled={page <= 1} aria-label="Previous page">‹</button>
+    <label>Page <input type="number" min="1" max={total} value={page} onchange={(e) => { turn(Number(e.target.value)); e.target.value = page; }} style="width:76px"> / {total}</label>
+    <button onclick={() => turn(page + 1)} disabled={page >= total} aria-label="Next page">›</button>
+    <button onclick={() => zoomBy(1 / 1.2)} aria-label="Zoom out">−</button><span class="muted size" title="Zoom">{Math.round(scale * 100)}%</span><button onclick={() => zoomBy(1.2)} aria-label="Zoom in">+</button>
+    <button class="fit" onclick={() => (zoom = 'fit')} aria-pressed={zoom === 'fit'}>Fit width</button><button class="fit" onclick={() => (zoom = 'height')} aria-pressed={zoom === 'height'}>Fit height</button>
+    <input type="search" bind:this={box} bind:value={q} oninput={() => { if (!q) { found = null; run++; } }} onkeydown={findKey} aria-label="Find in document" placeholder="Find in document + Enter" style="width:210px">
+    {#if looking}<span class="muted">Looking…</span>{:else if found}<span class="muted" role="status">{found.hits.length ? plural(found.hits.length, 'page') : 'Not found'}</span>{#if found.hits.length}<button onclick={() => step(-1)} aria-label="Previous match">↑</button><button onclick={() => step(1)} aria-label="Next match">↓</button>{/if}{/if}
+  </header>
+  <div class="body">
+    {#if side}<nav>
+      <span class="cap">Saved pages</span>
+      {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow" aria-pressed={s.page === page} onclick={() => turn(s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button><button class="plain" aria-label="Remove {s.label}" onclick={() => unsave(s)}>×</button></div>{/each}
+      {#if label !== null}<form class="col" onsubmit={save}><!-- svelte-ignore a11y_autofocus --><input autofocus aria-label="Name for this page" bind:value={label} maxlength="200"><div class="row"><button class="primary">Save</button><button type="button" onclick={() => (label = null)}>Cancel</button></div></form>
+      {:else if pdf && !savedHere}<button onclick={() => (label = heading ?? 'Page ' + page)}>+ Save this page</button>{/if}
+      {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class="nav item" style="padding-left:{12 + o.depth * 14}px" onclick={() => turn(o.page)}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
+    </nav>{/if}
+    {#if pdf}<div class="paper"><PdfPage bind:this={sheet} {pdf} {page} {zoom} find={found?.needle ?? (page === at ? hint : '')} onpage={turn} onscale={(s) => (scale = s)} onedges={(e) => (edge = e)} />
+      <div class="arrows" onwheel={(e) => sheet.roll(e)}><button onclick={() => sheet.nudge(-1)} disabled={page <= 1 && edge.top} aria-label="Scroll up" title="Scroll up, then to the previous page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7" /></svg></button><button onclick={() => sheet.nudge(1)} disabled={page >= total && edge.end} aria-label="Scroll down" title="Scroll down, then to the next page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg></button></div></div>
+    {:else if unlock}<form class="note" onsubmit={(e) => { e.preventDefault(); const u = unlock; unlock = null; u.answer(password); password = ''; }}><strong>This PDF has a password</strong>{#if unlock.wrong}<span class="warn">That password didn’t work.</span>{/if}<input type="password" aria-label="Password" autocomplete="off" bind:value={password}><button class="primary">Open</button></form>
+    {:else}<div class="note">{#if problem}<p>{problem}</p><a href="#/">Back to the library</a>{:else}<p class="muted">Opening…</p>{/if}</div>{/if}
+    {#if side && m}<aside>
+      <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/each}</div>
+      <AddTag onadd={(t) => app.tagNew([id], t)} />
+      <button disabled={!pdf || (m.thumb.kind === 'page' && m.thumb.page === page)} onclick={async () => { await app.update(id, { thumb: { kind: 'page', page } }); app.say('This page is now the thumbnail.'); }}>Use this page as thumbnail</button>
+      <button onclick={() => app.reveal(m)}>Show in Explorer</button>
+      {#if m.notes}<span class="cap">Notes</span><span class="break" style="white-space:pre-wrap">{m.notes}</span>{/if}
+      <span class="muted">Reopens at your last page.</span>
+    </aside>{/if}
+  </div>
+</div>
+<style>
+  .viewer { height: 100%; display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); } header .name { min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .body { flex: 1; min-height: 0; display: flex; }
+  nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { gap: 12px; } .item { min-height: 30px; }
+  .size { min-width: 40px; text-align: center; } .fit[aria-pressed=true] { background: var(--active); border-color: var(--accent); }
+  .paper { position: relative; flex: 1; min-width: 0; display: flex; } .arrows { position: absolute; right: 32px; bottom: 28px; z-index: 3; display: flex; flex-direction: column; gap: 8px; }
+  .arrows button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,.35); } .arrows button:disabled { opacity: 1; color: var(--muted); } .arrows button:disabled svg { opacity: .45; }
+  .note { flex: 1; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+  @media (max-width: 900px) { aside { display: none; } nav { flex-basis: 180px; } }
+</style>

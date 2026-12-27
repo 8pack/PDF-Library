@@ -1,0 +1,187 @@
+<script>
+  import { onMount, tick } from 'svelte';
+  import { api, app, plural } from '../lib/state.svelte.js';
+  import { groupByDevice, inNav, matcher, sorters, warning } from '../lib/filter.js';
+  import { tint } from '../lib/icons.js';
+  import { VIEWS } from '../lib/views.js';
+  import AddTag from './AddTag.svelte';
+  import Sidebar from './Sidebar.svelte';
+  import Details from './Details.svelte';
+  import ViewSlider from './ViewSlider.svelte';
+  import Star from './Star.svelte';
+  import Thumb from './Thumb.svelte';
+  import TagIcon from './TagIcon.svelte';
+
+  const narrow = window.innerWidth < 900; // On a small window the side panels start closed and lie on top.
+  let leftNarrow = $state(false), rightNarrow = $state(false), main, box, menu = $state(null), inside = $state.raw([]), searching = $state(false);
+  const left = $derived(narrow ? leftNarrow : app.settings.leftOpen), right = $derived(narrow ? rightNarrow : app.settings.rightOpen);
+  const flipLeft = () => (narrow ? (leftNarrow = !leftNarrow) : app.set({ leftOpen: !left })), flipRight = () => (narrow ? (rightNarrow = !rightNarrow) : app.set({ rightOpen: !right }));
+
+  const view = $derived(VIEWS.find((v) => v.key === app.settings.view) ?? VIEWS[5]);
+  const passes = (m, tags) => inNav(m, app.nav) && app.tagFilter.every((t) => tags.some((x) => x.id === t));
+  const items = $derived.by(() => {
+    const match = matcher(app.q), out = [];
+    for (const m of app.manuals) { const tags = app.allTags(m); if (passes(m, tags) && match(m, tags)) out.push({ ...m, all: tags, warn: warning(m) }); }
+    return out.sort(sorters[app.nav === 'recent' ? 'recent' : app.settings.sort] ?? sorters.name);
+  });
+  const groups = $derived(app.settings.group ? groupByDevice(items) : [{ title: '', items }]);
+  const order = $derived(groups.flatMap((g) => g.items.map((m) => m.id)));
+  const picked = $derived([...app.picked].map((i) => app.byId.get(i)).filter(Boolean));
+  const results = $derived(inside.map((r) => ({ ...r, m: app.byId.get(r.id) })).filter((r) => r.m && passes(r.m, app.allTags(r.m))));
+  const navLabel = $derived(app.nav === 'fav' ? 'Favourites' : app.nav === 'recent' ? 'Recently opened' : 'Folder: ' + (app.folders.find((f) => f.id === app.nav)?.name ?? ''));
+  const filtering = $derived(app.nav !== 'all' || app.q.trim() || app.tagFilter.length);
+
+  $effect(() => { // Search inside manuals once typing settles. Later answers never replace newer ones.
+    const q = app.q;
+    if (q.trim().length < 2) { inside = []; searching = false; return; }
+    let old = false;
+    searching = true;
+    const t = setTimeout(async () => { try { const r = await api('GET', '/search?q=' + encodeURIComponent(q)); if (!old) inside = r; } catch { if (!old) inside = []; } if (!old) searching = false; }, 220);
+    return () => { old = true; clearTimeout(t); };
+  });
+  $effect(() => { if (app.nav !== 'all' && Number.isInteger(app.nav) && !app.folders.some((f) => f.id === app.nav)) app.nav = 'all'; });
+  $effect(() => { const live = app.tagFilter.filter((t) => app.tagById.has(t)); if (live.length !== app.tagFilter.length) app.tagFilter = live; });
+  onMount(() => { main.scrollTop = app.scroll; return () => { app.scroll = main?.scrollTop ?? 0; clearTimeout(timer); }; });
+
+  // ---- choosing cards, the way Windows does it
+  let timer, long = false;
+  function pick(e, id) {
+    if (long) { long = false; return; }
+    const ctrl = e.ctrlKey || e.metaKey || app.multi;
+    if (e.shiftKey) {
+      const b = order.indexOf(id), a = Math.max(0, order.indexOf(app.anchor) < 0 ? b : order.indexOf(app.anchor));
+      app.picked = new Set([...(ctrl ? app.picked : []), ...order.slice(Math.min(a, b), Math.max(a, b) + 1)]);
+      app.anchor = order[a];
+    } else {
+      if (ctrl) { const s = new Set(app.picked); if (!s.delete(id)) s.add(id); app.picked = s; } else app.picked = new Set([id]);
+      app.anchor = id;
+    }
+    app.sel = id;
+  }
+  function press(e, id) {
+    if (e.button) return;
+    long = false; clearTimeout(timer);
+    timer = setTimeout(() => { long = true; app.picked = new Set([...(app.multi ? app.picked : []), id]); app.multi = true; app.sel = app.anchor = id; }, 500);
+  }
+  const release = () => clearTimeout(timer);
+  function open(m) { if (!app.multi) app.open(m); }
+  function clear() { app.picked = new Set(); app.multi = false; }
+  function context(e, m) {
+    e.preventDefault(); clearTimeout(timer);
+    if (long || e.pointerType === 'touch') return;
+    if (!app.picked.has(m.id)) app.picked = new Set([m.id]);
+    app.sel = m.id;
+    const r = e.currentTarget.getBoundingClientRect(), x = e.clientX || r.left + 20, y = e.clientY || r.top + 20; // The menu key has no pointer position.
+    menu = { m, ids: [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - 330)) };
+    tick().then(() => document.querySelector('[role=menu] button')?.focus());
+  }
+  const act = (fn) => () => { const m = menu; menu = null; fn(m); };
+
+  function keys(e) {
+    if (app.route.page !== 'library' || app.dropped) return;
+    const field = e.target.closest?.('input, select, textarea');
+    if (e.key === 'Escape') { if (menu) menu = null; else if (field) field.blur(); else clear(); return; }
+    if (field || menu) return;
+    if (e.key === '/') { e.preventDefault(); box.focus(); box.select(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); app.picked = new Set(order); }
+    else if (e.key === 'Enter' && e.target.dataset?.card) { e.preventDefault(); const m = app.byId.get(Number(e.target.dataset.card)); if (m) open(m); }
+    else if (e.key.startsWith('Arrow') && !e.altKey) move(e);
+  }
+  function move(e) {
+    const els = [...main.querySelectorAll('[data-card]')];
+    if (!els.length) return;
+    e.preventDefault();
+    const at = els.findIndex((x) => Number(x.dataset.card) === app.sel), from = els[Math.max(at, 0)], r = from.getBoundingClientRect(), d = e.key === 'ArrowDown' ? 1 : -1;
+    const gap = (x) => d * (x.getBoundingClientRect().top - r.top), off = (x) => Math.abs(x.getBoundingClientRect().left - r.left);
+    const to = at < 0 ? from : e.key === 'ArrowRight' ? els[at + 1] : e.key === 'ArrowLeft' ? els[at - 1] : els.filter((x) => gap(x) > 5).sort((a, b) => gap(a) - gap(b) || off(a) - off(b))[0];
+    if (!to) return;
+    to.focus(); to.scrollIntoView({ block: 'nearest' });
+    const id = Number(to.dataset.card);
+    if (e.shiftKey) pick({ shiftKey: true }, id); else { app.sel = app.anchor = id; app.picked = new Set([id]); }
+  }
+  const parts = (s) => s.split(/[\x01\x02]/); // Every second piece is a match.
+</script>
+
+<svelte:window onkeydown={keys} />
+
+{#snippet bars(open, dir)}<span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${-45 * dir}deg) scaleX(.55)` : 'translateY(-6px)'}"></span><span class="bar" style="opacity:{open ? 0 : 1}"></span><span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${45 * dir}deg) scaleX(.55)` : 'translateY(6px)'}"></span>{/snippet}
+{#snippet chips(m)}{#each m.all as t (t.id)}<button class="chip mini" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} title="Filter by {t.name}" onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} size={12} />{t.name}</button>{/each}{/snippet}
+
+<div class={['app', { narrow }]}>
+  <div class={['side', { open: left }]} style="--w:260px;justify-content:flex-end"><Sidebar /></div>
+  <main bind:this={main}>
+    <div class="top"><button class="toggle" onclick={flipLeft} aria-label="Folders and tags" aria-expanded={left}>{@render bars(left, 1)}</button>
+      <input type="search" bind:this={box} bind:value={app.q} aria-label="Search manuals" placeholder="Search names, tags, notes and inside manuals…  ( / )">
+      <button class="toggle" onclick={flipRight} aria-label="Details" aria-expanded={right}>{@render bars(right, -1)}</button></div>
+    {#if filtering}<div class="row">
+      {#if app.nav !== 'all'}<button class="chip" onclick={() => (app.nav = 'all')}>{navLabel} ×</button>{/if}
+      {#if app.q.trim()}<button class="chip" onclick={() => (app.q = '')}>“{app.q.trim()}” ×</button>{/if}
+      {#each app.tagFilter as t (t)}<button class="chip" onclick={() => app.toggleFilter(t)}>Tag: {app.tagById.get(t)?.name} ×</button>{/each}
+    </div>{/if}
+    <ViewSlider />
+    <div class="row" style="gap:12px"><span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>
+      <label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
+      <label><input type="checkbox" checked={app.settings.group} onchange={(e) => app.set({ group: e.target.checked })}> Group by device</label>
+      <button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button></div>
+    {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" />{/if}</div>{/if}
+
+    {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : app.manuals.length ? 'No manuals found' : app.status?.busy ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p>{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}</div>{/if}
+
+    {#if items.length && view.key === 'details'}
+      <div style="overflow-x:auto"><table><thead><tr class="muted"><th>Name</th><th>Folder</th><th>Pages</th><th>Tags</th></tr></thead>
+        {#each groups as g (g.title)}<tbody>{#if g.title}<tr><th colspan="4"><h2 class="group">{g.title}</h2></th></tr>{/if}
+          {#each g.items as m (m.id)}<tr class={{ sel: app.picked.has(m.id), dim: m.state !== 'ok' }}><td><div class="row" style="flex-wrap:nowrap"><Star manual={m} size={16} />
+            <button class="plain name" data-card={m.id} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} oncontextmenu={(e) => context(e, m)}>{m.name}{#if m.warn}<br><small class="warn">{m.warn}</small>{/if}</button></div></td>
+            <td>{m.folder}</td><td>{m.pages ?? ''}</td><td>{@render chips(m)}</td></tr>{/each}</tbody>{/each}
+      </table></div>
+    {:else}
+      {#each groups as g (g.title)}{#if g.title}<h2 class="group">{g.title}</h2>{/if}
+        <div class={['grid', { rows: view.row }]} style="grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
+          {#each g.items as m (m.id)}<div class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok' }]}>
+            <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
+              <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} /></span>
+              <span class="name break">{m.name}{#if m.warn}<br><small class="warn">{m.warn}</small>{/if}</span></button>
+            {#if view.chips && m.all.length}<span class="chips">{@render chips(m)}</span>{/if}
+            <Star manual={m} class="corner" /></div>{/each}
+        </div>{/each}
+    {/if}
+
+    {#if results.length}<section id="inside" class="col"><h2>Inside manuals</h2>
+      {#each results as r (r.id + '-' + r.page)}<button class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = app.q.trim(); app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
+    </section>{/if}
+  </main>
+  <div class={['side', { open: right }]} style="--w:290px"><Details {picked} {order} /></div>
+</div>
+
+{#if menu}
+  <button class="backdrop" aria-label="Close menu" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></button>
+  <div role="menu" style="left:{menu.x}px;top:{menu.y}px">
+    <button role="menuitem" onclick={act((m) => app.open(m.m))}>Open</button>
+    <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
+    <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
+    <button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>
+  </div>
+{/if}
+
+<style>
+  .app { position: relative; display: flex; height: 100%; overflow: hidden; }
+  main { flex: 1; min-width: 0; overflow: auto; padding: 0 20px 24px; display: flex; flex-direction: column; gap: 14px; }
+  .side { display: flex; flex: 0 0 0px; min-width: 0; overflow: hidden; visibility: hidden; transition: flex-basis .25s ease, visibility .25s; } .side.open { flex-basis: var(--w); visibility: visible; }
+  .narrow .side { position: absolute; z-index: 15; top: 64px; bottom: 0; left: 0; width: 0; transition: none; } .narrow .side:last-child { left: auto; right: 0; } .narrow .side.open { width: var(--w); box-shadow: 0 0 40px rgba(0,0,0,.5); }
+  .top { display: flex; gap: 10px; align-items: center; position: sticky; top: 0; z-index: 5; padding: 14px 0 6px; background: var(--page); } .top input { flex: 1; min-width: 0; min-height: 44px; }
+  .toggle { position: relative; flex: none; width: 44px; height: 44px; padding: 0; }
+  .bar { position: absolute; left: 12px; top: 20px; width: 18px; height: 2px; border-radius: 2px; background: currentColor; transition: transform .25s ease, opacity .25s ease; }
+  .bulk { padding: 10px; background: var(--panel); border-radius: 8px; } .none { padding: 48px; text-align: center; }
+  .group { font-size: 15px; margin-top: 4px; }
+  .grid { display: grid; gap: 18px; align-items: start; } .grid.rows { gap: 10px; }
+  .card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; overflow: hidden; content-visibility: auto; contain-intrinsic-size: auto 300px; }
+  .card.sel { background: var(--sel); border-color: var(--accent); } .dim { opacity: .55; }
+  .body { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 0 0 10px; border: 0; border-radius: 0 !important; background: none; user-select: none; touch-action: manipulation; }
+  .body .name { padding: 0 10px; } .thumb { flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--thumb); }
+  .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 0 10px 12px; margin-top: -4px; }
+  .rows .card { flex-direction: row; padding: 10px 44px 10px 12px; contain-intrinsic-size: auto 50px; } .rows .body { flex: 1; width: auto; flex-direction: row; padding: 0; text-align: left; } .rows .thumb { border-radius: 4px; } .rows .chips { padding: 0; margin: 0; max-width: 50%; justify-content: flex-end; }
+  table { width: 100%; border-collapse: collapse; } td, th { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; } tr.sel { background: var(--sel); } td .name { text-align: left; user-select: none; }
+  .hit { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-align: left; background: var(--card); border-color: var(--line); } #inside { scroll-margin-top: 70px; margin-top: 8px; }
+  [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 320px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  [role=menuitem] { text-align: left; border: 0; background: none; } [role=menuitem]:hover:not(:disabled) { background: var(--active); } details { padding: 0 12px; } details .row { padding-bottom: 8px; }
+</style>

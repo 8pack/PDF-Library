@@ -1,0 +1,98 @@
+<script>
+  import { api, app, plural } from '../lib/state.svelte.js';
+  import { install } from '../lib/install.svelte.js';
+  import { tint } from '../lib/icons.js';
+  import AddTag from './AddTag.svelte';
+  import Field from './Field.svelte';
+  import FolderInput from './FolderInput.svelte';
+  import Look from './Look.svelte';
+  import TagEditor from './TagEditor.svelte';
+  import Jobs from './Jobs.svelte';
+  let { section } = $props();
+  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', 'Performance and backup'], ['phone', 'Phone access'], ['app', 'Install app']];
+  const s = $derived(app.settings);
+  let path = $state(''), busy = $state(false), adding = $state(null), programs = $state.raw(null), game = $state(''), pin = $state(''), file = $state(), quit = $state(false);
+
+  async function add(e) { e.preventDefault(); busy = true; if (await app.addFolder(path)) path = ''; busy = false; }
+  const change = (f, patch) => app.try(async () => { const r = await api('PATCH', '/folders/' + f.id, patch); app.folders = r.folders; app.tags = r.tags; });
+  const addNew = async (f, t) => { const id = await app.makeTag(t); if (id) await change(f, { add: [id] }); };
+  async function remove(f) {
+    await app.try(async () => {
+      await api('DELETE', '/folders/' + f.id); await app.load();
+      app.say(`Removed “${f.name}”. Your files, tags and notes are kept.`, () => app.try(async () => { await api('POST', '/folders', { path: f.path, name: f.name, tags: f.tags }); await app.load(); }));
+    });
+  }
+  const setGames = (games) => app.set({ games });
+  function addGame(e) { e.preventDefault(); if (game.trim()) setGames([...s.games, game.trim()]); game = ''; }
+  const loadPrograms = () => app.try(async () => { programs = await api('GET', '/programs'); });
+  async function restore(e) {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    await app.try(async () => { let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('This file isn’t a Personal PDF Library backup.'); } const r = await api('POST', '/backup', b); await app.load(); app.say(`Restored ${plural(r.restored, 'manual')}${r.folders ? ` and ${plural(r.folders, 'folder')}` : ''}.`); });
+  }
+  async function phone(on) { const p = pin ? { phonePin: pin } : {}; if (await app.set({ ...p, phoneEnabled: on })) pin = ''; }
+  async function ask() { const p = install.prompt; install.prompt = null; await p.prompt(); }
+</script>
+<div class="wrap">
+  <nav><a href="#/">← Library</a><strong style="font-size:17px">Settings</strong>{#each SECTIONS as [k, l] (k)}<button class="nav" aria-pressed={k === section} onclick={() => (location.hash = '#/settings/' + k)}>{l}</button>{/each}<div style="margin-top:auto"><Jobs /></div></nav>
+  <main>
+    {#if section === 'folders'}
+      <h1>Folders</h1>
+      <form class="row" onsubmit={add}><div class="grow" style="min-width:300px"><FolderInput placeholder="Browse, or paste a path, e.g. D:\Manuals\Car" bind:value={path} /></div><button class="primary" disabled={!path.trim() || busy}>Add folder</button>{#if app.folders.length}<button type="button" onclick={() => app.rescan()}>Rescan all</button>{/if}</form>
+      <span class="muted">Subfolders are included. Files stay where they are; tags are saved separately.</span>
+      {#each app.folders as f (f.id)}<section class="panel row">
+        <div class="grow" style="min-width:240px">{#if f.kind === 'inbox'}<strong>Inbox</strong><br><span class="muted break">{plural(f.count, 'PDF')} you dropped in. Add the folder each one came from and its copy here is removed.</span>
+          {:else}<Field label="" aria-label="Folder name" value={f.name} onsave={(v) => change(f, { name: v })} /><span class="muted break">{f.path} · {plural(f.count, 'PDF')}</span>{#if f.offline}<br><span class="warn">Unplugged. Tags and details are kept until the drive returns.</span>{/if}{/if}</div>
+        {#each f.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { remove: [t.id] })}>{t.name} ×</button>{/each}
+        <button onclick={() => (adding = adding === f.id ? null : f.id)} aria-expanded={adding === f.id}>+ Tag</button><button onclick={() => app.rescan(f)}>Rescan</button>{#if f.kind !== 'inbox'}<button onclick={() => remove(f)}>Remove</button>{/if}
+        {#if adding === f.id}<div class="row" style="flex-basis:100%"><span class="muted">Every manual in this folder gets:</span>{#each app.tags.filter((t) => !f.tags.includes(t.id)) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { add: [t.id] })}>+ {t.name}</button>{/each}
+          <AddTag onadd={(t) => addNew(f, t)} label="New tag for this folder" placeholder="New tag + Enter" /></div>{/if}
+      </section>{/each}
+    {:else if section === 'tags'}<TagEditor />
+    {:else if section === 'look'}
+      <h1>Appearance</h1><Look />
+      <span class="cap">Preview</span>
+      <div class="preview" inert>
+        <div class="card" style="position:relative;width:180px;overflow:hidden"><div style="height:200px;display:grid;place-items:center;background:var(--paper);color:#333">Page 1</div><span class="star">★</span><div style="padding:10px;text-align:center"><span class="name">Dishwasher User Guide</span><br><small class="warn">Warranty ends soon</small><br><span class="chip mini" style="background:var(--b1);color:var(--c1)">kitchen</span> <span class="chip mini" style="background:var(--b2);color:var(--c2)">warranty</span></div></div>
+        <div class="col" style="flex:1 1 260px"><input type="search" placeholder="Search manuals…" aria-label="Preview search"><button class="nav" aria-pressed="true">Appliances · 3</button><button class="nav">Car · 1</button><div class="row"><button>Button</button><button style="background:var(--sel);border-color:var(--accent)">Selected</button></div><a href="#/settings/look">A link</a><label><input type="checkbox" checked> A checkbox</label><div class="note">Removed “kitchen” · Undo</div></div>
+      </div>
+    {:else if section === 'perf'}
+      <h1>Performance and backup</h1><h2>Light on resources</h2>
+      <span class="muted">Folders are only checked when you press Rescan. The viewer draws one page at a time, and each thumbnail is made once and saved.</span>
+      <label><input type="checkbox" checked={s.pauseHidden} onchange={(e) => app.set({ pauseHidden: e.target.checked })}> Stop all work while the window is hidden or closed</label>
+      <label><input type="checkbox" checked={s.pauseGames} onchange={(e) => app.set({ pauseGames: e.target.checked })}> Pause background work while a game is running</label>
+      {#if s.pauseGames}<div class="panel col">
+        <span>{s.games.length ? 'Background work pauses while any of these is open:' : 'Add the program name of each game, such as game.exe. Nothing is paused until you do.'}</span>
+        {#if s.games.length}<div class="row">{#each s.games as g (g)}<button class="chip" onclick={() => setGames(s.games.filter((x) => x !== g))}>{g} ×</button>{/each}</div>{/if}
+        <form class="row" onsubmit={addGame}><input aria-label="Game program name" placeholder="game.exe" list="programs" bind:value={game}><datalist id="programs">{#each programs ?? [] as p (p)}<option value={p}></option>{/each}</datalist><button disabled={!game.trim()}>Add</button>
+          {#if programs}<select aria-label="Running programs" onchange={(e) => { if (e.target.value) setGames([...s.games, e.target.value]); e.target.value = ''; }}><option value="">Running now…</option>{#each programs as p (p)}<option>{p}</option>{/each}</select>{:else}<button type="button" onclick={loadPrograms}>Pick from running programs</button>{/if}</form>
+        <span class="muted">Your open programs are only checked while there is background work to do.</span></div>{/if}
+      <div><button onclick={() => app.set({ paused: !s.paused })} aria-pressed={s.paused}>{s.paused ? 'Resume background work' : 'Pause background work now'}</button></div>
+      <h2 style="margin-top:16px">Tags and backup</h2>
+      <span>Files are matched by their contents, so tags and details follow a renamed or moved PDF. A backup holds everything you typed or chose, but not the PDFs themselves.</span>
+      <div class="row"><a class="button" href="/api/backup" download>Export backup</a><button onclick={() => file.click()}>Import backup…</button><input type="file" accept=".json,application/json" hidden bind:this={file} onchange={restore}></div>
+      <span class="muted">Importing puts back the details of every manual in the backup and leaves other manuals alone. What you have now is first saved to data\backups.</span>
+      <h2 style="margin-top:16px">Helper</h2>
+      {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div><button onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}
+    {:else if section === 'phone'}
+      <h1>Phone access</h1>
+      <span>Read your manuals on your phone over home Wi-Fi. The phone can look, search and read, but change nothing.</span>
+      <form class="row" onsubmit={(e) => { e.preventDefault(); phone(s.phoneEnabled); }}><label>PIN <input type="password" inputmode="numeric" autocomplete="off" pattern="\d{'{6}'}" maxlength="6" placeholder={s.phonePinSet ? '•••••• (set)' : '6 digits'} bind:value={pin} style="width:130px"></label>{#if s.phonePinSet}<button disabled={!/^\d{6}$/.test(pin)}>Change PIN</button>{/if}</form>
+      <label><input type="checkbox" checked={s.phoneEnabled} disabled={!s.phoneEnabled && !s.phonePinSet && !/^\d{6}$/.test(pin)} onchange={(e) => phone(e.target.checked)}> Allow my phone on home Wi-Fi</label>
+      {#if app.phone.on}<div class="panel col"><span>On your phone, open:</span>{#each app.phone.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}<span class="muted">The first time, Windows may ask about network access for Node.js. Allow it on private networks only.</span></div>{/if}
+      {#if app.phone.error}<span class="warn">{app.phone.error}</span>{/if}
+      <span class="muted">Home Wi-Fi traffic to this page isn’t encrypted, so someone else on your network could read it, including the PIN. Use a PIN you don’t use elsewhere, and never forward this port to the internet.</span>
+    {:else}
+      <h1>Install app</h1><span>Add Personal PDF Library to your desktop and taskbar. It opens in its own window and is still a web page (a Progressive Web App).</span>
+      {#if install.done}<strong>Installed ✓</strong>{:else if install.prompt}<div><button class="primary" onclick={ask}>Install app</button></div>{:else}<span>In Chrome or Edge, use the install icon at the right end of the address bar.</span>{/if}
+      <span class="muted">An installed web app can’t start the helper by itself. The Personal PDF Library desktop shortcut starts it and opens the window, so use that one day to day.</span>
+    {/if}
+  </main>
+</div>
+<style>
+  .wrap { display: flex; height: 100%; } nav { flex: 0 0 230px; overflow: hidden auto; padding: 20px; background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
+  main { flex: 1; min-width: 0; overflow: auto; } main > :global(*) { max-width: 860px; } main { padding: 32px 24px; display: flex; flex-direction: column; gap: 16px; } main > :global(*) { flex-shrink: 0; }
+  .preview { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; } .star { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ctl); color: var(--star); } .note { padding: 10px 14px; background: var(--card); border: 1px solid var(--ctlline); border-radius: 8px; }
+  .button { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; color: var(--text); background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 6px; }
+  @media (max-width: 640px) { .wrap { flex-direction: column; } nav { flex: none; } }
+</style>

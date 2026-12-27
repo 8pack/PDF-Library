@@ -1,0 +1,181 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makePdf } from './pdfs.js';
+import { setup } from './util.js';
+
+const pdf = (s) => makePdf([`${s} page one with enough words to read`, `${s} page two with enough words to read`]);
+
+test('adds a folder with subfolders and makes thumbnails', async (t) => {
+  const x = await setup(t);
+  x.put('Dishwasher.pdf', pdf('Dishwasher')); x.put('Kitchen/Oven.PDF', pdf('Oven')); x.put('notes.txt', 'no'); x.put('broken.pdf', 'not a pdf at all');
+  await x.add('"' + x.books + '"'); // Explorer's "Copy as path" adds quotes.
+  const { manuals, folders } = await x.lib();
+  assert.deepEqual(manuals.map((m) => m.name).sort(), ['Dishwasher', 'Oven', 'broken']);
+  assert.equal(folders[0].count, 3);
+  const d = manuals.find((m) => m.name === 'Dishwasher');
+  assert.equal(d.pages, 2); assert.equal(d.thumb.ready, true);
+  const img = await fetch(`${x.url}/api/manuals/${d.id}/thumb`);
+  assert.equal(img.headers.get('content-type'), 'image/webp'); assert.ok((await img.arrayBuffer()).byteLength > 300);
+  assert.equal(manuals.find((m) => m.name === 'broken').problem, 'unreadable');
+  await assert.rejects(x.add(), { status: 409 });
+  await assert.rejects(x.add(path.join(x.dir, 'nope')), { status: 400 });
+});
+
+test('tags and notes follow a renamed or moved file', async (t) => {
+  const x = await setup(t);
+  const f = x.put('Old name.pdf', pdf('Washer'));
+  await x.add();
+  const m = await x.find('Old name');
+  await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['warranty'] });
+  await x.api('PATCH', '/manuals/' + m.id, { notes: 'Filter 1234', brand: 'Acme' });
+  fs.mkdirSync(path.join(x.books, 'sub')); fs.renameSync(f, path.join(x.books, 'sub', 'New name.pdf'));
+  await x.rescan();
+  const { manuals } = await x.lib();
+  assert.equal(manuals.length, 1);
+  assert.deepEqual([manuals[0].id, manuals[0].name, manuals[0].notes, manuals[0].tags.length, manuals[0].state], [m.id, 'New name', 'Filter 1234', 1, 'ok']);
+});
+
+test('a newer edition in the same place keeps its tags, notes and saved pages', async (t) => {
+  const x = await setup(t);
+  const f = x.put('Router.pdf', pdf('Router first edition'));
+  await x.add();
+  const m = await x.find('Router');
+  await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['network'] });
+  await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Reset' });
+  fs.writeFileSync(f, makePdf(['Router second edition covers firmware updates', 'b', 'c'])); fs.utimesSync(f, new Date(), new Date(Date.now() + 5000));
+  await x.rescan();
+  const n = await x.find('Router');
+  assert.deepEqual([n.id, n.pages, n.tags.length, n.saved[0].label], [m.id, 3, 1, 'Reset']);
+  assert.equal((await x.api('GET', '/search?q=firmware')).length, 1);
+  assert.equal((await x.api('GET', '/search?q=first')).length, 0, 'text of the old edition is gone');
+});
+
+test('moving the old edition and putting a new one in its place keeps both tagged', async (t) => {
+  const x = await setup(t);
+  const f = x.put('Car.pdf', pdf('Car 2019'));
+  await x.add();
+  const m = await x.find('Car');
+  await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['vehicle'] });
+  fs.renameSync(f, path.join(x.books, 'Zz old car.pdf')); fs.writeFileSync(f, pdf('Car 2024 edition'));
+  await x.rescan();
+  const { manuals } = await x.lib(), old = manuals.find((k) => k.name === 'Zz old car'), fresh = manuals.find((k) => k.name === 'Car');
+  assert.equal(old.id, m.id); assert.notEqual(fresh.id, m.id);
+  assert.equal(old.tags.length, 1); assert.equal(fresh.tags.length, 1);
+});
+
+test('swapping two files keeps each one’s own tags', async (t) => {
+  const x = await setup(t);
+  const a = x.put('a.pdf', pdf('Alpha')), b = x.put('b.pdf', pdf('Beta longer text'));
+  await x.add();
+  const [ma, mb] = [await x.find('a'), await x.find('b')];
+  await x.api('POST', '/manuals/bulk', { ids: [ma.id], add: ['one'] }); await x.api('POST', '/manuals/bulk', { ids: [mb.id], add: ['two'] });
+  const tmp = path.join(x.dir, 'tmp.pdf');
+  fs.renameSync(a, tmp); fs.renameSync(b, a); fs.renameSync(tmp, b);
+  await x.rescan();
+  assert.equal((await x.find('b')).id, ma.id); assert.equal((await x.find('a')).id, mb.id);
+  assert.equal((await x.find('b')).tags.length, 1); assert.equal((await x.find('a')).tags.length, 1);
+});
+
+test('unplugging a drive loses nothing, and a missing file is only marked', async (t) => {
+  const x = await setup(t);
+  const f = x.put('Drill.pdf', pdf('Drill')); x.put('Saw.pdf', pdf('Saw'));
+  await x.add();
+  const m = await x.find('Drill');
+  await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['tools'], favourite: true });
+  fs.renameSync(x.books, x.books + '-unplugged');
+  await x.rescan();
+  let d = await x.find('Drill');
+  assert.deepEqual([d.state, d.tags.length, d.favourite], ['offline', 1, true]);
+  await assert.rejects(x.api('DELETE', '/manuals/' + m.id), { status: 409 });
+  fs.renameSync(x.books + '-unplugged', x.books);
+  await x.rescan();
+  assert.equal((await x.find('Drill')).state, 'ok');
+  fs.rmSync(f);
+  await x.rescan();
+  d = await x.find('Drill');
+  assert.deepEqual([d.state, d.tags.length], ['missing', 1]);
+  await x.restart();
+  assert.equal((await x.find('Drill')).tags.length, 1);
+});
+
+test('two copies are one manual, and a removed folder’s details come back with it', async (t) => {
+  const x = await setup(t);
+  x.put('One.pdf', pdf('Same')); x.put('copy/Two.pdf', pdf('Same'));
+  const id = await x.add();
+  const { manuals } = await x.lib();
+  assert.equal(manuals.length, 1); assert.equal(manuals[0].copies.length, 1);
+  await x.api('PATCH', '/manuals/' + manuals[0].id, { notes: 'keep me' });
+  await x.api('DELETE', '/folders/' + id);
+  assert.equal((await x.lib()).manuals.length, 0);
+  await x.add();
+  assert.equal((await x.lib()).manuals[0].notes, 'keep me');
+});
+
+test('a folder inside another folder keeps its own files', async (t) => {
+  const x = await setup(t);
+  x.put('Top.pdf', pdf('Top')); x.put('Car/Car.pdf', pdf('Car'));
+  await x.add(); const car = await x.add(path.join(x.books, 'Car'));
+  await x.rescan();
+  const { manuals } = await x.lib();
+  assert.equal(manuals.length, 2); assert.equal(manuals.find((m) => m.name === 'Car').folderId, car);
+  assert.ok(manuals.every((m) => m.state === 'ok'));
+});
+
+test('a dropped PDF goes to the Inbox and leaves it when its folder is added', async (t) => {
+  const x = await setup(t);
+  const bytes = pdf('Mower'); x.put('Garden/Mower.pdf', bytes);
+  const drop = (name, b) => fetch(`${x.url}/api/inbox?name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: b });
+  const r = await (await drop('..\\..\\Mower.pdf', bytes)).json();
+  await x.idle();
+  const inbox = path.join(x.dir, 'data', 'Inbox', 'Mower.pdf');
+  assert.ok(fs.existsSync(inbox)); assert.equal(r.existing, false);
+  await x.api('PATCH', '/manuals/' + r.id, { notes: 'blade' });
+  assert.equal((await (await drop('again.pdf', bytes)).json()).existing, true);
+  assert.equal((await drop('fake.pdf', 'hello')).status, 400); assert.equal((await drop('a.exe', bytes)).status, 400);
+  await x.add(path.join(x.books, 'Garden'));
+  const { manuals } = await x.lib();
+  assert.equal(fs.existsSync(inbox), false);
+  assert.deepEqual([manuals.length, manuals[0].folder, manuals[0].notes], [1, 'Garden', 'blade']);
+});
+
+test('tags: folder tags, rename, delete and undo', async (t) => {
+  const x = await setup(t);
+  x.put('A.pdf', pdf('A'));
+  const f = await x.add(x.books, { tags: ['kitchen'] });
+  const m = await x.find('A');
+  const { tags } = await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['Warranty', 'warranty'] });
+  assert.equal(tags.length, 2, 'the same name in other capitals is the same tag');
+  const w = tags.find((k) => k.name === 'Warranty');
+  await x.api('PATCH', '/tags/' + w.id, { color: 1, icon: 'Warranty' });
+  await x.api('PATCH', '/folders/' + f, { add: [w.id] });
+  await assert.rejects(x.api('PATCH', '/tags/' + w.id, { name: 'KITCHEN' }), { status: 409 });
+  const snap = await x.api('DELETE', '/tags/' + w.id);
+  assert.equal((await x.find('A')).tags.length, 0);
+  const { id } = await x.api('POST', '/tags/restore', snap);
+  const l = await x.lib();
+  assert.deepEqual(l.manuals[0].tags, [id]); assert.ok(l.folders[0].tags.includes(id)); assert.equal(l.tags.find((k) => k.id === id).color, 1);
+});
+
+test('a backup restores everything into an empty library', async (t) => {
+  const x = await setup(t);
+  x.put('Kettle.pdf', pdf('Kettle'));
+  await x.add(x.books, { tags: ['kitchen'] });
+  const m = await x.find('Kettle');
+  const { id: asset } = await (await fetch(x.url + '/api/assets', { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: Buffer.from('89504e470d0a1a0a', 'hex') })).json();
+  await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['descale'], favourite: true });
+  await x.api('PATCH', '/manuals/' + m.id, { notes: 'Descaled in May', brand: 'Acme', model: 'K-1', device: 'Kettle', warranty: '2028-01-01', lastPage: 2, thumb: { kind: 'image', asset } });
+  await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Descaling' });
+  await x.api('PATCH', '/settings', { theme: 'forest', games: ['game.exe'], phonePin: '123456' });
+  const backup = await x.api('GET', '/backup');
+  assert.ok(!JSON.stringify(backup).includes('phonePin'));
+  const y = await setup(t);
+  assert.deepEqual(await y.api('POST', '/backup', backup), { restored: 1, folders: 1 });
+  await y.idle();
+  const l = await y.lib(), n = l.manuals[0], names = (ids) => ids.map((i) => l.tags.find((k) => k.id === i).name);
+  assert.deepEqual([n.name, n.notes, n.brand, n.model, n.device, n.warranty, n.favourite, n.lastPage, n.saved[0].label, n.thumb.kind], ['Kettle', 'Descaled in May', 'Acme', 'K-1', 'Kettle', '2028-01-01', true, 2, 'Descaling', 'image']);
+  assert.deepEqual([names(n.tags), names(l.folders[0].tags), l.settings.theme, l.settings.games], [['descale'], ['kitchen'], 'forest', ['game.exe']]);
+  assert.equal((await fetch(`${y.url}/api/assets/${n.thumb.asset}`)).headers.get('content-type'), 'image/png');
+  await assert.rejects(y.api('POST', '/backup', { app: 'other' }), { status: 400 });
+});

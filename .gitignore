@@ -1,0 +1,22 @@
+# Your library: tags, notes, PIN, database, thumbnails, logs and added PDFs. Never commit it.
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.pdf
+*backup*.json
+
+# Made again by npm install and npm run build
+node_modules/
+/dist/
+
+# This PC only
+.env
+.env.*
+.claude/settings.local.json
+*.lnk
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
