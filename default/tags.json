@@ -1,0 +1,27 @@
+{
+  "note": "Made by the app. These tags are public and read-only on the website.",
+  "tags": [
+    {
+      "name": "K3VE",
+      "color": 6,
+      "icon": "None"
+    },
+    {
+      "name": "Terios",
+      "color": 2,
+      "icon": "None"
+    },
+    {
+      "name": "Vehicle",
+      "color": 5,
+      "icon": "None"
+    }
+  ],
+  "files": {
+    "Section EM - Engine Mechanical.pdf": [
+      "K3VE",
+      "Terios",
+      "Vehicle"
+    ]
+  }
+}
