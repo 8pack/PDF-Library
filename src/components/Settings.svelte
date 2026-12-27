@@ -5,6 +5,7 @@
   import AddTag from './AddTag.svelte';
   import Field from './Field.svelte';
   import FolderInput from './FolderInput.svelte';
+  import Publish from './Publish.svelte';
   import Look from './Look.svelte';
   import TagEditor from './TagEditor.svelte';
   import Jobs from './Jobs.svelte';
@@ -43,11 +44,12 @@
       <span class="muted">Subfolders are included. Files stay where they are; tags are saved separately.{web ? (web.remembers ? ' Nothing is uploaded. Your browser may ask for permission again when you come back.' : ' Nothing is uploaded. This browser can’t remember folders, so you choose them again on each visit. Chrome and Edge on a computer can.') : ''}</span>
       {#each app.folders as f (f.id)}<section class="panel row">
         <div class="grow" style="min-width:240px">{#if f.kind === 'inbox'}<strong>Inbox</strong><br><span class="muted break">{plural(f.count, 'PDF')} you dropped in{web ? ', kept inside this browser' : ''}. Add the folder each one came from and its copy here is removed.</span>
-          {:else if f.kind === 'default'}<strong>Default</strong><br><span class="muted break">{plural(f.count, 'PDF')}{web ? ' that came with this website.' : ` in ${f.path}. These are public: they go to GitHub with your next push, and the website shows them to everyone.`}</span>
+          {:else if f.kind === 'default'}<strong>Default</strong><br><span class="muted break">{plural(f.count, 'PDF')}{web ? ' that came with this website.' : ` in ${f.path}. These are public: once you press Commit to website, they go to GitHub and the website shows them to everyone.`}</span>
           {:else}<Field label="" aria-label="Folder name" value={f.name} onsave={(v) => change(f, { name: v })} /><span class="muted break">{web ? '' : f.path + ' · '}{plural(f.count, 'PDF')}</span>{#if f.offline}<br><span class="warn">{web ? 'Not connected. Tags and details are kept.' : 'Unplugged. Tags and details are kept until the drive returns.'}</span>{/if}{/if}</div>
         {#each f.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { remove: [t.id] })}>{t.name} ×</button>{/each}
         <button onclick={() => (adding = adding === f.id ? null : f.id)} aria-expanded={adding === f.id}>+ Tag</button>{#if web && f.offline && f.kind === 'folder'}<button class="primary" onclick={() => app.reconnect([f])}>Reconnect</button>{:else if !web || f.kind !== 'default'}<button onclick={() => app.rescan(f)}>Rescan</button>{/if}{#if f.kind === 'default' && !web}<button onclick={() => more.click()}>Add PDFs…</button><input type="file" accept=".pdf,application/pdf" multiple hidden bind:this={more} onchange={(e) => { publish = [...e.target.files]; e.target.value = ''; }}>{/if}{#if f.kind === 'folder'}<button onclick={() => remove(f)}>Remove</button>{/if}
-        {#if f.kind === 'default' && publish?.length}<div class="row" style="flex-basis:100%"><span class="grow">Make {publish.length === 1 ? `“${publish[0].name}”` : plural(publish.length, 'PDF')} public? After your next push to GitHub, anyone can see and download {publish.length === 1 ? 'it' : 'them'}, and the project’s history there keeps a copy.</span><button onclick={() => { const p = publish; publish = null; app.addToDefault(p); }}>Add to Default</button><button onclick={() => (publish = null)}>Cancel</button></div>{/if}
+        {#if f.kind === 'default' && publish?.length}<div class="row" style="flex-basis:100%"><span class="grow">Make {publish.length === 1 ? `“${publish[0].name}”` : plural(publish.length, 'PDF')} public? Once you press Commit to website, anyone can see and download {publish.length === 1 ? 'it' : 'them'}, and the project’s history there keeps a copy.</span><button onclick={() => { const p = publish; publish = null; app.addToDefault(p); }}>Add to Default</button><button onclick={() => (publish = null)}>Cancel</button></div>{/if}
+        {#if f.kind === 'default' && !web}<Publish />{/if}
         {#if adding === f.id}<div class="row" style="flex-basis:100%"><span class="muted">Every manual in this folder gets:</span>{#each app.tags.filter((t) => !f.tags.includes(t.id)) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { add: [t.id] })}>+ {t.name}</button>{/each}
           <AddTag onadd={(t) => addNew(f, t)} label="New tag for this folder" placeholder="New tag + Enter" /></div>{/if}
       </section>{/each}

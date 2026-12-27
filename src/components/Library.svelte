@@ -5,6 +5,7 @@
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
   import AddTag from './AddTag.svelte';
+  import Publish from './Publish.svelte';
   import Sidebar from './Sidebar.svelte';
   import Details from './Details.svelte';
   import DetailsView from './DetailsView.svelte';
@@ -121,6 +122,7 @@
       {#if app.q.trim()}<button class="chip" onclick={() => (app.q = '')}>“{app.q.trim()}” ×</button>{/if}
       {#each app.tagFilter as t (t)}<button class="chip" onclick={() => app.toggleFilter(t)}>Tag: {app.tagById.get(t)?.name} ×</button>{/each}
     </div>{/if}
+    {#if !web && !viewing && app.folders.find((f) => f.id === app.nav)?.kind === 'default'}<Publish />{/if}
     <ViewSlider />
     <div class="row" style="gap:12px"><span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>
       <label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>

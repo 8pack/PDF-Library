@@ -11,6 +11,7 @@ import { Jobs } from './jobs.js';
 import { Phone, hashPin } from './phone.js';
 import { runningPrograms } from './games.js';
 import { pickFolder } from './picker.js';
+import { Publisher } from './publish.js';
 import { checkFolders, createManual, hashFile, isInside, placeFile, reachable } from './scan.js';
 import { fail, libraryRoutes, need } from '../shared/routes.js';
 import { body, headers, json, readJson, sendAsset, sendManual, sendStatic, sendThumb } from './http.js';
@@ -30,6 +31,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   await fsp.rm(tmpDir, { recursive: true, force: true }); // Only holds uploads that were cut off.
 
   const library = async () => ({ folders: store.folders(), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), phone: phone.info(), pcs: pcs.info() });
+  const publisher = defaultDir ? new Publisher(defaultDir) : null;
   let picking = null; // Set while the folder window is open.
   let leaving = false; // Set once a stop or restart has begun.
   const startId = randomUUID(); // Lets the page tell a restarted helper from the one it replaced.
@@ -157,6 +159,8 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     ['POST', /^\/api\/inbox$/, async ({ req, url }) => { const r = await receive(req, url.searchParams.get('name')); emit('library'); jobs.kick(); return r; }],
     ['POST', /^\/api\/default$/, async ({ req, url }) => { const r = await receive(req, url.searchParams.get('name'), defaultFolder()); emit('library'); jobs.kick(); return r; }],
     ['POST', /^\/api\/manuals\/(\d+)\/default$/, async ({ req, id }) => { await readJson(req); return copyToDefault(id); }],
+    ['GET', /^\/api\/default\/changes$/, () => need(publisher, 'There is no Default folder here.').changes()],
+    ['POST', /^\/api\/default\/publish$/, async ({ req }) => { await readJson(req); return need(publisher, 'There is no Default folder here.').publish(); }],
     ['PATCH', /^\/api\/settings$/, async ({ req }) => changeSettings(await readJson(req))],
     ['GET', /^\/api\/programs$/, () => runningPrograms()],
     ['POST', /^\/api\/visible$/, async ({ req }) => { const b = await readJson(req); if (jobs.viewers.has(b.client)) { jobs.viewers.set(b.client, !!b.visible); jobs.changed(); } }],

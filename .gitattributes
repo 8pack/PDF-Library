@@ -1,0 +1,2 @@
+# Never change line endings inside PDFs: the library knows each one by its exact contents.
+*.pdf binary

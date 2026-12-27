@@ -177,12 +177,12 @@ class App {
   /** what: a path for the helper, or what the browser's folder window returned. */
   async addFolder(what) { return this.try(async () => { web?.persist(); const r = await api('POST', '/folders', web ? what : { path: what }); this.say('Folder added. Its manuals appear as they are found.'); this.refresh(); return r; }); }
   /** PC only: copies a manual, or uploads PDFs, into the public Default folder. */
-  toDefault(id) { return this.try(async () => { const m = await api('POST', `/manuals/${id}/default`, {}); await this.load(); this.say(`“${m.name}” is in Default. It goes public with your next push to GitHub.`); return m; }); }
+  toDefault(id) { return this.try(async () => { const m = await api('POST', `/manuals/${id}/default`, {}); await this.load(); this.say(`“${m.name}” is in Default. To make it public, open Default and press Commit to website.`); return m; }); }
   async addToDefault(files) {
     let n = 0, wrong;
     for (const f of files) try { this.say(`Adding “${f.name}”…`); await this.send('/default', f); n++; } catch (e) { wrong = e.message; }
     await this.try(() => this.load());
-    this.say(wrong ?? `${plural(n, 'PDF')} added to Default. ${n === 1 ? 'It goes' : 'They go'} public with your next push to GitHub.`);
+    this.say(wrong ?? `${plural(n, 'PDF')} added to Default. Press Commit to website to make ${n === 1 ? 'it' : 'them'} public.`);
   }
   async send(to, file) {
     if (web) return api('POST', to, { file });

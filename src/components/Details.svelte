@@ -54,8 +54,8 @@
         <label><input type="radio" name="thumb" checked={one.thumb.kind === 'icon'} onchange={() => app.update(one.id, { thumb: { kind: 'icon' } })}> Default icon</label></div></details>
       <details><summary>File</summary><div class="col"><span class="break muted">{one.path}</span>{#each one.copies as c}<span class="break muted">Also at {c}</span>{/each}
         <span class="muted">Added {when(one.addedAt)}{one.openedAt ? ` · opened ${when(one.openedAt)}` : ''}</span>{#if !web}<button disabled={one.state !== 'ok'} onclick={() => app.reveal(one)}>Show in Explorer</button>
-          {#if pub && one.folderIds.includes(pub.id)}<span class="muted">In Default, which is public on the website after a push to GitHub.</span>
-          {:else if pub && sharing === one.id}<div class="panel col"><span>Copy this PDF into Default? After your next push to GitHub, anyone can see and download it. It stays in the project’s history there even if you delete it later. Your tags and notes stay private.</span><div class="row"><button onclick={() => { sharing = null; app.toDefault(one.id); }}>Copy to Default</button><button onclick={() => (sharing = null)}>Cancel</button></div></div>
+          {#if pub && one.folderIds.includes(pub.id)}<span class="muted">In Default, which goes public when you press Commit to website.</span>
+          {:else if pub && sharing === one.id}<div class="panel col"><span>Copy this PDF into Default? Once you press Commit to website, anyone can see and download it. It stays in the project’s history there even if you delete it later. Your tags and notes stay private.</span><div class="row"><button onclick={() => { sharing = null; app.toDefault(one.id); }}>Copy to Default</button><button onclick={() => (sharing = null)}>Cancel</button></div></div>
           {:else if pub}<button disabled={one.state !== 'ok'} onclick={() => (sharing = one.id)}>Add to Default…</button>{/if}{/if}</div></details>
     {/key}
   {:else}<span class="muted">Choose a manual to see its details.</span>{/if}
