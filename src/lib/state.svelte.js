@@ -141,6 +141,10 @@ class App {
   async chooseFolder() { return this.try(async () => { const got = await web.pickFolder(); if (got) return this.addFolder(got); }); }
   async reconnect(folders = this.cut) {
     return this.try(async () => {
+      if (!web.remembers) { // Only one window can open for each click.
+        if (await web.reconnect(folders[0])) { await this.load(); this.say(`“${folders[0].name}” is connected again.`); }
+        return;
+      }
       let n = 0;
       for (const f of folders) if (await web.reconnect(f)) n++;
       await this.load();

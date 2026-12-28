@@ -7,6 +7,8 @@ export function fromInput(list) {
   const at = (f) => f.webkitRelativePath || f.name, top = list.find((f) => f.webkitRelativePath)?.webkitRelativePath.split('/')[0];
   return { name: top || 'Folder', files: list.filter((f) => isPdf(f.name)).map((f) => ({ path: at(f).split('/').slice(1).join('/') || f.name, file: f })) };
 }
+/** Whether a chosen folder is the one being connected again. A second folder of the same name has a number after it in the library. */
+export const sameFolder = (f, name) => [f.name, f.path, f.path.replace(/ \(\d+\)$/, '')].some((n) => n.toLowerCase() === name.toLowerCase());
 /** From a folder dropped on the page, as a FileSystemDirectoryEntry. What can't be read is left out. */
 export async function fromEntry(root) {
   const files = [], dirs = [['', root]], call = (o, fn) => new Promise((resolve, reject) => o[fn](resolve, reject));

@@ -1,5 +1,5 @@
 // The page's side of the website version: passes requests to the worker, reads PDFs for it, and asks for folders.
-import { fromEntry, fromInput } from './chosen.js';
+import { fromEntry, fromInput, sameFolder } from './chosen.js';
 
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 const open = new Map();
@@ -47,6 +47,14 @@ export async function pickFolder() {
 }
 /** Connects a folder again after the browser has closed. Must be called from a click. Returns false when it was turned down. */
 export async function reconnect(f) {
+  // Safari and Firefox can't be asked for permission again, even for a folder that Safari once handed over. Its window has to open straight from the click.
+  if (!remembers) {
+    const got = await pickFolder();
+    if (!got) return false;
+    if (!sameFolder(f, got.name)) throw new Error(`That was “${got.name}”, but this is for “${f.name}”. If the folder was renamed or moved, press Relocate next to it in Settings → Folders.`);
+    await request('POST', `/folders/${f.id}/connect`, got);
+    return true;
+  }
   const handle = await request('GET', `/folders/${f.id}/handle`);
   if (handle) { if (await handle.requestPermission({ mode: 'read' }) !== 'granted') return false; return !(await request('POST', `/folders/${f.id}/connect`, {}))?.offline; }
   return relocate(f);

@@ -35,7 +35,7 @@
 {#snippet keep()}<button type="button" onclick={() => (app.dropped = null)}>Keep just the PDF</button>{/snippet}
 {#if app.waiting}<div class="notice"><h1>Open in another tab</h1><p class="muted">Personal PDF Library can be open in one tab at a time. Close the other one and it opens here.</p></div>
 {:else if app.failed}<div class="notice"><h1>Your library can’t open here</h1><p class="muted">This browser doesn’t allow the site to keep data, which can happen in a private window. Try a normal window in Chrome or Edge.</p></div>{/if}
-{#if app.cut.length && app.route.page !== 'settings'}<div class="cut" role="status"><span>The browser needs your permission to read {app.cut.length === 1 ? `“${app.cut[0].name}”` : plural(app.cut.length, 'folder')} again.</span><button onclick={() => app.reconnect()}>Reconnect</button></div>{/if}
+{#if app.cut.length && app.route.page !== 'settings'}<div class="cut" role="status">{#if web.remembers}<span>The browser needs your permission to read {app.cut.length === 1 ? `“${app.cut[0].name}”` : plural(app.cut.length, 'folder')} again.</span><button onclick={() => app.reconnect()}>Reconnect</button>{:else}<span>This browser can’t remember folders. Choose “{app.cut[0].name}” again to open its PDFs{app.cut.length > 1 ? ` (${app.cut.length} folders left)` : ''}.</span><button onclick={() => app.reconnect()}>Choose folder…</button>{/if}</div>{/if}
 {#if app.locked}<Lock />
 {:else if app.ready}
   {#if app.route.page === 'settings'}<Settings section={app.route.section} />

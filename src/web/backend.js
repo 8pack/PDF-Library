@@ -52,7 +52,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     return p;
   }
   async function connect(id, { handle, files }) {
-    if (handle) await handles.put(id, handle);
+    if (handle) await handles.put(id, handle); else await handles.delete(id); // An older one is of no use any more.
     sources.set(id, handle ? handleSource(handle) : listSource(files));
     store.offline.delete(id);
   }

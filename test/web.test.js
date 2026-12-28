@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createBackend } from '../src/web/backend.js';
-import { fromEntry, fromInput } from '../src/web/chosen.js';
+import { fromEntry, fromInput, sameFolder } from '../src/web/chosen.js';
 import { isPersonal } from '../shared/mode.js';
 import { tagFile } from '../helper/publish.js';
 import { buildDefaults } from '../scripts/default-data.js';
@@ -203,6 +203,7 @@ test('website: folders chosen or dropped in Safari and Firefox', async (t) => {
   assert.equal(fromInput([]), null);
   const got = fromInput([file('Docs/.DS_Store'), file('Docs/A.pdf'), file('Docs/Car/B.PDF')]); assert.deepEqual([got.name, got.files.map((f) => f.path)], ['Docs', ['A.pdf', 'Car/B.PDF']]);
   assert.deepEqual(fromInput([file('', 'A.pdf')]).files.map((f) => f.path), ['A.pdf']);
+  assert.deepEqual([['Docs', 'Docs'], ['Mine', 'Docs (2)'], ['Docs', 'Old'], ['Car', 'Car']].map(([name, path]) => sameFolder({ name, path }, 'docs')), [true, true, true, false]);
   // A dropped folder comes in parts, and one file in it can't be read.
   const leaf = (name, bad) => ({ name, isDirectory: false, file: (yes, no) => (bad ? no(new Error('no')) : yes(new File([pdf(name)], name))) });
   const dir = (name, ...parts) => ({ name, isDirectory: true, createReader: () => { const left = [...parts]; return { readEntries: (yes) => yes(left.shift() ?? []) }; } });
@@ -210,4 +211,11 @@ test('website: folders chosen or dropped in Safari and Firefox', async (t) => {
   const b = await site(t); await b.add(dropped); assert.deepEqual((await b.lib()).manuals.map((m) => [m.name, m.state]).sort(), [['A', 'ok'], ['B', 'ok']]);
   const broken = new File(['x'], 'Cloud.pdf'); broken.arrayBuffer = async () => { throw new Error('not downloaded'); };
   await b.add({ name: 'Cloud', files: [{ path: 'Cloud.pdf', file: broken }] }); await until(() => b.events.some(([e]) => e === 'unread'), 3000, 'the message'); assert.deepEqual(b.events.find(([e]) => e === 'unread')[1], { folder: 'Cloud', n: 1 });
+});
+
+test('website: a folder Safari can’t ask for again is replaced by choosing it, and keeps its details', async (t) => {
+  const b = await site(t), dir = new Dir('Docs', { 'A.pdf': pdf('A') }), id = await b.add({ handle: dir }), m = await b.find('A'); await b.api('PATCH', '/manuals/' + m.id, { notes: 'mine' });
+  dir.denied = true; assert.equal((await b.find('A')).state, 'offline');
+  await b.api('POST', `/folders/${id}/connect`, { name: 'Docs', files: [{ path: 'A.pdf', file: new File([pdf('A')], 'A.pdf', { lastModified: 1000 }) }] }); await b.idle();
+  const now = await b.find('A'); assert.deepEqual([now.id, now.state, now.notes, b.handles.size, (await b.lib()).folders.filter((f) => f.kind === 'folder').length], [m.id, 'ok', 'mine', 0, 1]);
 });
