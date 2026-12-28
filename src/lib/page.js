@@ -25,6 +25,19 @@ export function linkBox(viewport, [x1, y1, x2, y2]) {
   const [a, b] = viewport.convertToViewportPoint(x1, y1), [c, d] = viewport.convertToViewportPoint(x2, y2);
   return { x: Math.min(a, c), y: Math.min(b, d), w: Math.abs(c - a), h: Math.abs(d - b) };
 }
+/**
+ * The place in the contents that a page belongs to: at, the last entry that starts on or before it, and above, the chapters that one is part of.
+ * chosen: an entry the person picked. It counts while its own page is shown, as several can start on one page.
+ */
+export function chapterAt(outline, page, chosen = -1) {
+  let at = outline[chosen]?.page === page ? chosen : -1;
+  if (at < 0) outline.forEach((o, i) => { if (o.page <= page && (at < 0 || o.page >= outline[at].page)) at = i; });
+  const above = new Set();
+  for (let i = at - 1, d = outline[at]?.depth ?? 0; i >= 0 && d > 0; i--) if (outline[i].depth < d) { above.add(i); d = outline[i].depth; }
+  return { at, above };
+}
+/** How to scroll: smoothly, unless the person asked their device for less motion. */
+export const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 let stopGlide = null;
 /**
  * Scrolls box until el is `gap` below its top, in the time the side panels take to open. Cards get their real height only once

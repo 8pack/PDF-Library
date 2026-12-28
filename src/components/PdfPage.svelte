@@ -1,7 +1,7 @@
 <script>
   // Draws one page, and nothing else. Leaving the page cancels whatever is still being drawn.
   import { tick } from 'svelte';
-  import { edges, fitScale, linkBox, nextStop, swipe } from '../lib/page.js';
+  import { calm, edges, fitScale, linkBox, nextStop, swipe } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import { pageOf, pdfjs } from '../lib/pdf.js';
   let { pdf, page, zoom = 'fit', angle = 0, find = '', onpage, onzoom, onscale, onedges } = $props();
@@ -121,7 +121,6 @@
     push = end && Math.sign(push) !== -Math.sign(e.deltaY) ? push + e.deltaY : 0;
     if (Math.abs(push) > 250) { push = 0; onpage?.(page + (down ? 1 : -1), down ? 'top' : 'bottom'); }
   }
-  const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   export function scrollTo(where) { goal = null; land = where; if (box) box.scrollTop = where === 'bottom' ? box.scrollHeight : 0; }
   /** One press of an arrow: most of a screen up (-1) or down (1), then on to the next page. */
   export function nudge(d) {

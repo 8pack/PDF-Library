@@ -8,6 +8,7 @@
   import { tint } from '../lib/icons.js';
   import { angleOf, rotated } from '../../shared/turn.js';
   import { beside, inOrder } from '../lib/listing.js';
+  import { calm, chapterAt } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import AddTag from './AddTag.svelte';
   import PdfPage from './PdfPage.svelte';
@@ -63,7 +64,15 @@
     app.patch(got);
   }));
   const savedHere = $derived(m?.saved.find((s) => s.page === page));
-  const heading = $derived(outline.findLast((o) => o.page <= page)?.title);
+  let contentsBox = $state(), chosen = $state(-1);
+  const chapter = $derived(chapterAt(outline, page, chosen)), heading = $derived(outline[chapter.at]?.title);
+  $effect(() => { // Keeps the current chapter in sight, without moving the list while it already is.
+    const el = contentsBox?.querySelector('[aria-current]'), at = chapter.at;
+    if (!el || at < 0) return;
+    const a = el.getBoundingClientRect(), b = contentsBox.getBoundingClientRect(), room = Math.min(60, b.height / 4);
+    const by = a.top < b.top + room ? a.top - b.top - room : a.bottom > b.bottom - room ? a.bottom - b.bottom + room : 0;
+    if (by) contentsBox.scrollBy({ top: by, behavior: calm() });
+  });
 
   async function save(e) { e.preventDefault(); await app.try(async () => app.patch(await api('POST', `/manuals/${id}/saved`, { page, label }))); label = null; }
   async function unsave(s) { await app.try(async () => { app.patch(await api('DELETE', `/manuals/${id}/saved/${s.id}`)); app.say(`Removed “${s.label}”`, () => app.try(async () => app.patch(await api('POST', `/manuals/${id}/saved`, { page: s.page, label: s.label })))); }); }
@@ -136,12 +145,12 @@
     {/if}
   </header>
   <div class="body">
-    {#if side}<nav>
+    {#if side}<nav bind:this={contentsBox}>
       <span class="cap">Saved pages</span>
       {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow" aria-pressed={s.page === page} onclick={() => visit(s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button>{#if !viewing}<button class="plain" aria-label="Remove {s.label}" onclick={() => unsave(s)}>×</button>{/if}</div>{/each}
       {#if label !== null}<form class="col" onsubmit={save}><!-- svelte-ignore a11y_autofocus --><input autofocus aria-label="Name for this page" bind:value={label} maxlength="200"><div class="row"><button class="primary">Save</button><button type="button" onclick={() => (label = null)}>Cancel</button></div></form>
       {:else if pdf && !savedHere && !viewing}<button onclick={() => (label = heading ?? 'Page ' + page)}>+ Save this page</button>{/if}
-      {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class="nav item" style="padding-left:{12 + o.depth * 14}px" onclick={() => visit(o.page)}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
+      {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class={['nav item', { above: chapter.above.has(i) }]} aria-current={i === chapter.at ? 'location' : undefined} style="padding-left:{12 + o.depth * 14}px" onclick={() => { chosen = i; visit(o.page); }}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
     <div class="stage">
     {#if pdf}<div class="paper"><PdfPage bind:this={sheet} {pdf} {page} {zoom} angle={angleOf(turned, page)} find={found?.needle ?? (page === at ? hint : '')} onpage={turn} onzoom={(z) => (zoom = z)} onscale={(s) => (scale = s)} onedges={(e) => (edge = e)} />
@@ -165,7 +174,7 @@
   .viewer { height: 100%; display: flex; flex-direction: column; }
   header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); } header .name { min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .body { flex: 1; min-height: 0; display: flex; }
-  nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { gap: 12px; } nav > :global(*) { flex-shrink: 0; } .item { min-height: 30px; padding-block: 5px; line-height: 1.3; } /* Long lists scroll instead of squeezing their lines together. */
+  nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { gap: 12px; } nav > :global(*) { flex-shrink: 0; } .above { color: var(--link); } .item { min-height: 30px; padding-block: 5px; line-height: 1.3; } /* Long lists scroll instead of squeezing their lines together. */
   .size { min-width: 40px; text-align: center; } .fit[aria-pressed=true] { background: var(--active); border-color: var(--accent); }
   .turn.float { position: fixed; z-index: 21; width: 320px; padding: 12px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   .turn { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; } .turn button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; padding: 0 9px; } .turn .all { grid-column: 1 / -1; }

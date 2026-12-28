@@ -26,9 +26,9 @@ summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 .chip[aria-pressed=true] { border-color: var(--ring); }
 .chip.mini { min-height: 28px; padding: 0 8px; gap: 4px; font-size: 12px; border-radius: 14px; }
 .nav { display: flex; gap: 8px; align-items: center; text-align: left; border: 0; border-radius: 6px; background: transparent; min-height: 36px; padding: 0 12px; transition: transform .15s ease, background-color .15s ease, box-shadow .15s ease; }
-.nav[aria-pressed=true] { background: var(--active); } .nav[aria-pressed=true] .muted { color: inherit; }
-.nav:not([aria-pressed=true]):hover { background: var(--hover); transform: translateX(4px); box-shadow: inset 3px 0 0 var(--accent); }
-.nav[aria-pressed=true]:hover { box-shadow: inset 3px 0 0 var(--link); }
+.nav:is([aria-pressed=true], [aria-current]) { background: var(--active); } .nav:is([aria-pressed=true], [aria-current]) .muted { color: inherit; }
+.nav:not([aria-pressed=true], [aria-current]):hover { background: var(--hover); transform: translateX(4px); box-shadow: inset 3px 0 0 var(--accent); }
+.nav:is([aria-pressed=true], [aria-current]):hover { box-shadow: inset 3px 0 0 var(--link); }
 .card { border: 1px solid var(--edge); border-radius: 10px; background: var(--card); box-shadow: 0 2px 3px rgba(0,0,0,.4), 0 8px 20px rgba(0,0,0,.45); transition: transform .15s, box-shadow .15s; }
 .card:hover { transform: translateY(-3px); box-shadow: 0 4px 6px rgba(0,0,0,.4), 0 14px 30px rgba(0,0,0,.55); }
 :is([data-look=light], [data-look=cream], [data-look=rose]) .card { box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 6px 16px rgba(0,0,0,.10); }

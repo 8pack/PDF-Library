@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { edges, fitScale, linkBox, nextStop, swipe } from '../src/lib/page.js';
+import { chapterAt, edges, fitScale, linkBox, nextStop, swipe } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
 import { about, fitting, shows } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
@@ -29,6 +29,13 @@ test('a sideways sweep turns the page only from the side it was at', () => {
 test('the PDF beside another follows the list and skips those that can’t be opened', () => {
   const go = (id, d) => beside([4, 9, 2, 7], id, d, (i) => i !== 9);
   assert.deepEqual([go(4, 1), go(2, -1), go(2, 1), go(7, 1), go(4, -1), go(5, 1)], [2, 4, 7, null, null, null]);
+});
+
+test('the contents show the chapter a page is in', () => {
+  const o = [[1, 0], [3, 0], [3, 1], [6, 1], [6, 2], [9, 0], [2, 0]].map(([page, depth]) => ({ page, depth }));
+  const go = (page, chosen) => { const c = chapterAt(o, page, chosen); return [c.at, ...c.above]; };
+  assert.deepEqual([go(1), go(2), go(5), go(8), go(20)], [[0], [6], [2, 1], [4, 3, 1], [5]]);
+  assert.deepEqual([go(3, 1), go(4, 1), chapterAt([], 1).at, chapterAt([{ page: 4, depth: 0 }], 2).at], [[1], [2, 1], -1, -1]);
 });
 
 test('links sit in the right place on the page, also when it is turned', async (t) => {
