@@ -24,6 +24,15 @@ test('adds a folder with subfolders and makes thumbnails', async (t) => {
   await assert.rejects(x.add(path.join(x.dir, 'nope')), { status: 400 });
 });
 
+test('shows folders of the library in Explorer, and no others', async (t) => {
+  const x = await setup(t), show = (p) => x.api('POST', '/reveal-folder', { path: p });
+  x.put('Car/Golf/Manual.pdf', pdf('Golf')); await x.add(); x.shown.length = 0;
+  await show(x.books); await show(x.books.replaceAll('\\', '/') + '/Car/Golf');
+  assert.deepEqual(x.shown, [x.books, path.join(x.books, 'Car', 'Golf')]);
+  for (const p of [x.dir, x.books + '/..', x.books + '2', '', 5]) await assert.rejects(show(p), { status: 400 });
+  for (const p of ['/Nope', '/Car/Golf/Manual.pdf']) await assert.rejects(show(x.books + p), { status: 404 });
+  assert.equal(x.shown.length, 2);
+});
 test('tags and notes follow a renamed or moved file', async (t) => {
   const x = await setup(t);
   const f = x.put('Old name.pdf', pdf('Washer'));

@@ -7,7 +7,7 @@ import { makePdf } from './pdfs.js';
 import { about, fitting, shows } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
 import { findIcons } from '../src/lib/icons.js';
-import { groupByFolder } from '../src/lib/folders.js';
+import { groupByFolder, nest, visible } from '../src/lib/folders.js';
 import { sameTag, saveTag } from '../src/lib/tags.js';
 import { angleOf, rotated } from '../shared/turn.js';
 import { setup, until } from './util.js';
@@ -38,14 +38,25 @@ test('grouping by folder indents subfolders and links to the ones added themselv
   const F = (id, name, path, more) => ({ id, name, path, kind: 'folder', ...more }), M = (id, path, copies = []) => ({ id, path, copies });
   const pc = [F(1, 'Manuals', 'D:\\Manuals'), F(2, 'Golf', 'D:\\manuals\\Car\\Golf'), F(3, 'Default', 'C:\\App\\default', { kind: 'default' }), F(4, 'Man', 'D:\\Man')];
   const list = [M(1, 'D:\\Manuals\\a.pdf'), M(2, 'D:\\Manuals\\Car\\Golf\\b.pdf'), M(3, 'D:\\Manuals\\Audio\\Old\\c.pdf', ['C:\\App\\default\\c.pdf']), M(4, 'D:\\Man\\d.pdf'), M(5, 'D:\\Manuals\\Car\\e.pdf'), M(6, 'C:\\App\\default\\f.pdf')];
-  assert.deepEqual(show(list, pc), ['Default:6', 'Golf:2', 'Man:4', 'Manuals:1', '  Audio:', '    Old:3', '  Car:5', '    > Golf']);
+  assert.deepEqual(show(list, pc), ['Default:6', 'Golf:2', 'Man:4', 'Manuals:1', '  Audio > Old:3', '  Car:5', '    > Golf']);
   assert.deepEqual(show(list, pc, 3).slice(0, 1), ['Default:3,6'], 'a PDF with copies goes under the folder being looked at');
   assert.deepEqual(show([list[0]], pc), ['Manuals:1'], 'no button to a folder that isn’t listed');
   assert.deepEqual(show([list[1]], pc), ['Golf:2', 'Manuals:', '  Car:', '    > Golf']);
   assert.deepEqual(show([M(1, 'D:\\x.pdf')], [F(1, 'Drive', 'D:\\')]), ['Drive:1']);
+  const deep = (...p) => show(p.map((x, i) => M(i + 1, 'D:\\T\\' + x)), [F(1, 'T', 'D:\\T')]);
+  assert.deepEqual(deep('a\\b\\c\\one\\x.pdf', 'a\\b\\c\\two\\y.pdf'), ['T:', '  a > b > c:', '    one:1', '    two:2'], 'a chain ends where it splits');
+  assert.deepEqual(deep('a\\b\\x.pdf', 'a\\b\\c\\d\\y.pdf'), ['T:', '  a > b:1', '    c > d:2'], 'or where there are PDFs');
   // The website: no real paths, and the outer folder's list holds the inner one's files too.
   const site = [F(1, 'Books', 'Books'), F(2, 'VW', 'VW', { within: { id: 1, path: 'Car/VW' } })];
   assert.deepEqual(show([M(1, 'Books/Car/VW/Old/a.pdf', ['VW/Old/a.pdf']), M(2, 'Books/Car/b.pdf')], site), ['Books:', '  Car:2', '    > VW', 'VW:', '  Old:1']);
+});
+test('folding a folder away hides its subfolders too, and each remembers its own state', () => {
+  const F = (id, name, path) => ({ id, name, path, kind: 'folder' }), M = (id, path) => ({ id, path });
+  const flat = groupByFolder([M(1, 'D:\\B\\a.pdf'), M(2, 'D:\\B\\Car\\b.pdf'), M(3, 'D:\\B\\Car\\Old\\c.pdf'), M(4, 'D:\\B\\Garden\\d.pdf'), M(5, 'D:\\Z\\e.pdf')], [F(1, 'B', 'D:\\B'), F(2, 'Z', 'D:\\Z')]), tree = nest(flat);
+  const key = (t) => flat.find((g) => g.title === t).key, ids = (...shut) => visible(tree, new Set(shut.map(key))).map((m) => m.id).join('');
+  assert.deepEqual(tree.map((g) => [g.id, g.title, g.subs.map((x) => [x.title, x.subs.length])]), [[1, 'B', [['Car', 1], ['Garden', 0]]], [2, 'Z', []]]);
+  assert.deepEqual([ids(), ids('Old'), ids('Car'), ids('B'), ids('B', 'Old', 'Z')], ['12345', '1245', '145', '5', '']);
+  assert.notEqual(groupByFolder([M(1, 'E:\\B\\a.pdf')], [F(1, 'B', 'E:\\B')])[0].key, key('B'), 'another folder that gets the same id starts open');
 });
 test('arrows move most of a screen, stop at the edge, then change page', () => {
   const b = { clientHeight: 1000, scrollHeight: 2000, scrollTop: 0 };

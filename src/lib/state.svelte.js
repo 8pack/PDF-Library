@@ -10,6 +10,8 @@ const mine = () => { try { return JSON.parse(localStorage.getItem(MINE)) ?? {}; 
 
 /** The website's library, which lives in this browser. Null when there is a helper. */
 export const web = PERSONAL ? null : await import('../web/client.js');
+const CLOSED = 'ml-closed'; // Which groups in the list are folded away. Each browser keeps its own.
+const closedAt = () => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED)) ?? []); } catch { return new Set(); } };
 const DAY = 864e5, SAVED = 'pdf-backup'; // When a backup was last saved or put off, on the website.
 const savedAt = () => { try { return Number(localStorage.getItem(SAVED)) || 0; } catch { return 0; } };
 
@@ -192,6 +194,13 @@ class App {
     });
   }
 
+  closed = $state.raw(closedAt());
+  fold(key) {
+    const s = new Set(this.closed);
+    if (!s.delete(key)) s.add(key);
+    this.closed = s;
+    try { localStorage.setItem(CLOSED, JSON.stringify([...s])); } catch {}
+  }
   async set(patch) {
     this.settings = { ...this.settings, ...patch };
     if ('theme' in patch || 'border' in patch) applyLook(this.settings.theme, this.settings.border);
@@ -223,6 +232,7 @@ class App {
     if (m.state === 'missing') return this.say('This file is missing. If you moved it, right-click it and choose Relocate.');
     openAt(m.id, page);
   }
+  revealFolder(path) { return this.try(() => helper('/reveal-folder', { path })); }
   reveal(m) { return this.try(() => api('POST', `/manuals/${m.id}/reveal`)); }
   async rescan(folder) {
     return this.try(async () => {

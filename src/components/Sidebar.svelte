@@ -4,6 +4,7 @@
   import TagIcon from './TagIcon.svelte';
   import Look from './Look.svelte';
   import Jobs from './Jobs.svelte';
+  let { onfolder } = $props(); // Called with the event and the folder when one is right-clicked.
   let look = $state(false);
   const places = $derived([...app.folders.filter((f) => f.kind === 'default' && !app.choice.hideDefault).map((f) => [f.id, f.name]), ['all', 'All PDFs'], ['fav', '★ Favourites'], ['recent', 'Recently opened'], ...app.folders.filter((f) => f.kind === 'folder' || (f.kind === 'inbox' && f.count)).map((f) => [f.id, f.name + (f.offline ? (web ? ' (not connected)' : ' (unplugged)') : '')])]
     .map(([key, label]) => ({ key, label, n: app.manuals.reduce((n, m) => n + app.shows(m, key), 0) })));
@@ -14,7 +15,7 @@
     <a class="gear" href={viewing ? '#/settings/look' : '#/settings/folders'} aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={PATH.gear} /></svg></a></div>
   <span class="cap">Folders</span>
   <div class="places">
-    {#each places as p (p.key)}<div class="place"><button class="nav" aria-pressed={app.nav === p.key} onclick={() => (app.nav = p.key)}><span class="grow break">{p.label}</span><span class="muted">{p.n}</span></button>{#if web && p.key === app.defaultId}{@const on = !!app.choice.withDefault}<button class={['with', { on }]} role="switch" aria-checked={on} aria-label="Include Default in All PDFs" title={on ? 'Default is included in All PDFs. Press to leave it out.' : 'Default is left out of All PDFs. Press to include it.'} onclick={() => app.set({ withDefault: !on })}>{on ? '✓' : '×'}</button>{/if}</div>{/each}
+    {#each places as p (p.key)}<div class="place"><button class="nav" aria-pressed={app.nav === p.key} onclick={() => (app.nav = p.key)} oncontextmenu={(e) => { const f = app.folders.find((x) => x.id === p.key); if (f) onfolder?.(e, { title: f.name, path: f.path }); }}><span class="grow break">{p.label}</span><span class="muted">{p.n}</span></button>{#if web && p.key === app.defaultId}{@const on = !!app.choice.withDefault}<button class={['with', { on }]} role="switch" aria-checked={on} aria-label="Include Default in All PDFs" title={on ? 'Default is included in All PDFs. Press to leave it out.' : 'Default is left out of All PDFs. Press to include it.'} onclick={() => app.set({ withDefault: !on })}>{on ? '✓' : '×'}</button>{/if}</div>{/each}
     {#if !viewing}<a class="nav" href="#/settings/folders">+ Manage folders</a>{/if}
   </div>
   <span class="cap">Filter by tag</span>

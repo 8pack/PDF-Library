@@ -236,6 +236,12 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
       if (!m || !fs.existsSync(m.path)) throw fail(404, 'This file can’t be reached right now.');
       await explorer(m.path);
     }],
+    ['POST', /^\/api\/reveal-folder$/, async ({ req }) => {
+      const { path: p } = await readJson(req), at = typeof p === 'string' && p ? path.resolve(p + '/') : null; // The slash keeps "D:" from meaning the folder last used there.
+      if (!at || !store.folders().some((f) => isInside(at, f.path))) throw fail(400, 'That folder isn’t in your library.');
+      if (!fs.statSync(at, { throwIfNoEntry: false })?.isDirectory()) throw fail(404, 'This folder can’t be reached right now.');
+      await explorer(at, true);
+    }],
     ['POST', /^\/api\/assets$/, async ({ req }) => {
       const mime = (req.headers['content-type'] ?? '').split(';')[0];
       if (!ASSET_TYPES.includes(mime)) throw fail(415, 'Use an SVG, PNG, JPEG or WebP picture.');
@@ -331,10 +337,11 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   return { server, store, jobs, phone, pcs, close, port: server.address().port };
 }
 
-function showInExplorer(file) {
+/** Shows a file marked in its folder, or opens a folder. */
+function showInExplorer(file, folder) {
   return new Promise((resolve, reject) => {
     // Explorer needs the quotes exactly here. A Windows path can't contain a quote itself.
-    const p = spawn('explorer.exe', [`/select,"${file}"`], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore' });
+    const p = spawn('explorer.exe', [folder ? `"${file}"` : `/select,"${file}"`], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore' });
     p.once('error', reject); p.once('spawn', () => { p.unref(); resolve(); });
   });
 }
