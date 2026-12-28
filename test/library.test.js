@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { makePdf } from './pdfs.js';
 import { setup } from './util.js';
@@ -197,4 +198,42 @@ test('a backup restores everything into an empty library', async (t) => {
   assert.deepEqual([names(n.tags), names(l.folders[0].tags), l.settings.theme, l.settings.games], [['descale'], ['kitchen'], 'forest', ['game.exe']]);
   assert.equal((await fetch(`${y.url}/api/assets/${n.thumb.asset}`)).headers.get('content-type'), 'image/png');
   await assert.rejects(y.api('POST', '/backup', { app: 'other' }), { status: 400 });
+});
+
+test('a moved folder can be relocated, with the folders inside it, and keeps everything', async (t) => {
+  const x = await setup(t), moved = path.join(x.dir, 'elsewhere'), empty = path.join(x.dir, 'empty'); fs.mkdirSync(empty);
+  x.put('Drill.pdf', pdf('Drill')); x.put('Car/Golf.pdf', pdf('Golf'));
+  const id = await x.add(x.books, { tags: ['tools'] }), inner = await x.add(path.join(x.books, 'Car')), golf = await x.find('Golf');
+  await x.api('PATCH', '/manuals/' + golf.id, { notes: 'mine' });
+  fs.renameSync(x.books, moved);
+  assert.deepEqual((await x.lib()).folders.map((f) => [f.offline, f.gone]), [[true, true], [true, true]]);
+  const go = (b, f = id) => x.api('POST', `/folders/${f}/relocate`, b);
+  assert.equal((await go({ path: empty })).unsure, true); assert.equal((await x.lib()).folders.find((f) => f.id === id).path, x.books, 'nothing changed yet');
+  await assert.rejects(go({ path: path.join(x.dir, 'nowhere') }), { status: 400 }); await assert.rejects(go({ path: x.dir }), { status: 400 });
+  assert.equal((await go({ path: moved })).moved, 2); await x.idle();
+  const l = await x.lib(), at = (i) => l.folders.find((f) => f.id === i);
+  assert.deepEqual([at(id).path, at(id).name, at(id).tags.length, at(id).offline, at(inner).path], [moved, 'elsewhere', 1, false, path.join(moved, 'Car')]);
+  assert.deepEqual(l.manuals.map((m) => [m.name, m.state, m.notes]).sort(), [['Drill', 'ok', ''], ['Golf', 'ok', 'mine']]); assert.equal((await x.find('Golf')).id, golf.id);
+  await assert.rejects(go({ path: moved }), { status: 409 });
+});
+
+test('a missing PDF can be relocated, in the library, outside it and in Default', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ml-default-')), def = path.join(tmp, 'default'); t.after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const x = await setup(t, { defaultDir: def }), out = path.join(x.dir, 'out'); fs.mkdirSync(out);
+  const a = x.put('A.pdf', pdf('A')), b = x.put('B.pdf', pdf('B')); await x.add(); fs.writeFileSync(path.join(def, 'Only.pdf'), pdf('Only')); await x.rescan();
+  const go = (m, p) => x.api('POST', `/manuals/${m.id}/relocate`, { path: p }), [A, B, Only] = await Promise.all(['A', 'B', 'Only'].map(x.find));
+  assert.deepEqual([A.lost, Only.lost], [null, null]);
+  await x.api('POST', '/manuals/default', { ids: [A.id], on: true });
+  // The original of a Default PDF and one other are moved within the library, under new names.
+  fs.mkdirSync(path.join(x.books, 'New')); fs.rmSync(a); fs.renameSync(b, path.join(x.books, 'New', 'B2.pdf')); fs.writeFileSync(path.join(out, 'A.pdf'), pdf('A')); await x.rescan();
+  const lost = await x.find('A'); assert.deepEqual([lost.state, lost.lost, lost.folder], ['ok', a, 'Default']); assert.equal((await x.find('B2')).lost, null);
+  await assert.rejects(go(A, path.join(x.books, 'New', 'B2.pdf')), { status: 409 }); await assert.rejects(go(A, path.join(out, 'none.pdf')), { status: 400 });
+  assert.deepEqual(await go(A, path.join(out, 'A.pdf')), { outside: out }); assert.equal((await x.find('A')).lost, a, 'only asked');
+  fs.renameSync(path.join(out, 'A.pdf'), path.join(x.books, 'New', 'A.pdf')); assert.equal((await go(A, path.join(x.books, 'New', 'A.pdf'))).folder, 'books'); await x.idle();
+  const back = await x.find('A'); assert.deepEqual([back.lost, back.folder, back.id, back.copies.length], [null, 'books', A.id, 1]);
+  // One that was only in Default goes back there, and its deletion shows without a rescan.
+  await x.api('PATCH', '/manuals/' + Only.id, { notes: 'mine' }); fs.renameSync(path.join(def, 'Only.pdf'), path.join(out, 'Else.pdf'));
+  const gone = await x.find('Only'); assert.deepEqual([gone.state, gone.lost], ['missing', path.join(def, 'Only.pdf')]);
+  assert.equal((await go(Only, path.join(out, 'Else.pdf'))).copied, true); await x.idle();
+  const only = await x.find('Only'); assert.deepEqual([only.state, only.notes, only.lost], ['ok', 'mine', null]); assert.ok(fs.existsSync(path.join(out, 'Else.pdf')) && fs.existsSync(path.join(def, 'Only.pdf')));
 });

@@ -11,7 +11,7 @@
 <aside>
   {#if one}
     <strong class="break">{one.name}</strong><span class="muted">{one.folder}{one.pages ? ' · ' + plural(one.pages, 'page') : ''}</span>
-    {#if one.state === 'offline'}<span class="warn">{web ? 'Its folder isn’t connected.' : 'The drive that holds this manual is unplugged.'}</span>
+    {#if one.state === 'offline'}<span class="warn">{web ? 'Its folder isn’t connected.' : 'Its folder can’t be reached.'}</span>
     {:else if one.state === 'missing'}<span class="warn">This file is missing.</span>
     {:else}<a href="#/view/{one.id}">Open manual →</a>{/if}
     {#if one.problem}<span class="warn">{one.problem === 'password' ? 'This PDF has a password, so it can’t be searched. You can still open it.' : 'This PDF couldn’t be read. It may be damaged.'}</span>{/if}

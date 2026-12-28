@@ -1,5 +1,6 @@
-# Shows the Windows folder window and prints the chosen path as base64 (UTF-8), or nothing if it was cancelled.
-# Takes no input, so nothing typed in the app can reach this script.
+# Shows the Windows folder window, or with -Pdf the one for a PDF, and prints the chosen path as base64 (UTF-8), or nothing if it was cancelled.
+# Takes no other input, so nothing typed in the app can reach this script.
+param([switch]$Pdf)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition @'
@@ -18,6 +19,14 @@ interface IFileDialog {
 [ComImport, Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")] class FileOpenDialog { }
 public static class Picker {
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  public static string PickPdf() {
+    SetProcessDPIAware();
+    using (var owner = new Form { TopMost = true, ShowInTaskbar = false, FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.CenterScreen, Width = 1, Height = 1, Opacity = 0 })
+    using (var d = new OpenFileDialog { Title = "Choose the PDF", Filter = "PDF files (*.pdf)|*.pdf", CheckFileExists = true, RestoreDirectory = true }) {
+      owner.Show(); owner.Activate();
+      return d.ShowDialog(owner) == DialogResult.OK ? d.FileName : null;
+    }
+  }
   public static string Pick() {
     SetProcessDPIAware();
     // An unseen window that stays on top owns the folder window, so that it opens in front of the browser.
@@ -35,5 +44,5 @@ public static class Picker {
   }
 }
 '@
-$path = [Picker]::Pick()
+$path = if ($Pdf) { [Picker]::PickPdf() } else { [Picker]::Pick() }
 if ($path) { [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($path))) }

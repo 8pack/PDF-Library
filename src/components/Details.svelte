@@ -14,6 +14,7 @@
   const fixed = $derived(one ? app.fixedOn(one) : []);
   const ids = $derived(picked.map((m) => m.id)), shared = $derived(app.tags.filter((t) => picked.length && picked.every((m) => m.tags.includes(t.id))));
   const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const home = $derived(one?.state === 'offline' ? app.folders.find((f) => f.id === one.folderId && f.kind === 'folder') : null);
   let file = $state(), asking = $state(null);
   async function picture(e) { const f = e.target.files[0]; e.target.value = ''; const id = one.id; if (f) await app.try(async () => app.update(id, { thumb: { kind: 'image', asset: await uploadPicture(f, 900) } })); }
   async function forget(m) { asking = null; await app.try(async () => { await api('DELETE', '/manuals/' + m.id); app.say(`Removed “${m.name}” from the library.`); app.refresh(); }); }
@@ -34,10 +35,11 @@
   {:else if one}
     {#key one.id}
       <strong class="break">{one.name}</strong><span class="muted">{one.folder}{one.pages ? ' · ' + plural(one.pages, 'page') : ''}</span>
-      {#if one.state === 'offline'}<span class="warn">{web ? 'Its folder isn’t connected. Tags and details are kept.' : 'This drive is unplugged. Tags and details are kept.'}</span>
-      {:else if one.state === 'missing'}<span class="warn">This file is missing. Its tags and details are kept, and come back if the file does.</span>
+      {#if one.state === 'offline'}<span class="warn">{web ? 'Its folder isn’t connected. Tags and details are kept.' : home?.gone ? 'Its folder can’t be found. Tags and details are kept.' : 'This drive is unplugged. Tags and details are kept.'}</span>{#if home}<button onclick={() => app.relocateFolder(home)}>Relocate folder…</button>{/if}
+      {:else if one.state === 'missing'}<span class="warn">This file is missing. Its tags and details are kept, and come back if the file does.</span><span class="break muted">Was at {one.lost ?? one.path}</span>
+        <button class="primary" onclick={() => app.relocate(one)}>{web ? 'Choose the folder it’s in…' : 'Relocate…'}</button>
         {#if asking === one.id}<div class="panel col"><span>Remove this record, with its tags, notes and saved pages? This can’t be undone.</span><div class="row"><button onclick={() => forget(one)}>Remove</button><button onclick={() => (asking = null)}>Keep</button></div></div>{:else}<button onclick={() => (asking = one.id)}>Remove from library…</button>{/if}
-      {:else}<a href="#/view/{one.id}">Open manual →</a>{/if}
+      {:else}<a href="#/view/{one.id}">Open manual →</a>{#if one.lost}<span class="break muted">Opens from {one.folder}. The original is no longer at {one.lost}</span><button onclick={() => app.relocate(one)}>{web ? 'Choose the folder it’s in…' : 'Relocate original…'}</button>{/if}{/if}
       {#if one.problem}<span class="warn">{one.problem === 'password' ? 'This PDF has a password, so it has no thumbnail and can’t be searched. You can still open it.' : 'This PDF couldn’t be read. It may be damaged.'}</span>{/if}
       <button onclick={() => app.favourite([one.id], !one.favourite)}>{one.favourite ? '★ Favourited' : '☆ Add to favourites'}</button>
       {#if one.saved.length}<span class="cap">Saved pages</span><div class="col" style="gap:4px">{#each one.saved as s (s.id)}<button class="nav" disabled={one.state !== 'ok'} onclick={() => openAt(one.id, s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button>{/each}</div>{/if}

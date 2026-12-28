@@ -6,6 +6,7 @@
   import Settings from './components/Settings.svelte';
   import FirstRun from './components/FirstRun.svelte';
   import FolderInput from './components/FolderInput.svelte';
+  import ConfirmDialog from './components/ConfirmDialog.svelte';
   import DefaultDialog from './components/DefaultDialog.svelte';
 
   let dragging = $state(false), folderPath = $state(''), busy = $state(false);
@@ -57,6 +58,7 @@
   </form>
 {/if}
 {#if app.asking && app.pub}<DefaultDialog />{/if}
+{#if app.confirm}<ConfirmDialog />{/if}
 {#if app.toast}
   <div class="toast rise" role="status"><span>{app.toast.msg}</span>{#if app.toast.undo}<button onclick={undo}>Undo</button>{/if}<button onclick={() => (app.toast = null)} aria-label="Dismiss">×</button></div>
 {/if}

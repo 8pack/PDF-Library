@@ -187,7 +187,12 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     }],
     ['POST', /^\/api\/folders$/, ({ body }) => addFolder(body)],
     ['GET', /^\/api\/folders\/(\d+)\/handle$/, ({ id }) => sources.get(id)?.handle ?? null],
-    ['POST', /^\/api\/folders\/(\d+)\/connect$/, async ({ id, body }) => { folder(id); if (body.handle || body.files) await connect(id, body); return jobs.scan(id); }],
+    ['POST', /^\/api\/folders\/(\d+)\/connect$/, async ({ id, body }) => { folder(id); if (body.handle || body.files) { // The same folder again, or where it was moved to.
+      const f = folder(id), name = body.handle?.name ?? body.name;
+      if (body.handle) for (const [o, s] of sources) if (o !== id && s.handle && await s.handle.isSameEntry(body.handle)) throw fail(409, `“${folder(o).name}” is already in your library.`);
+      await connect(id, body);
+      if (name && f.name === f.path) store.run('UPDATE folders SET name = ? WHERE id = ?', String(name).slice(0, 100), id);
+    } return jobs.scan(id); }],
     ['POST', /^\/api\/folders\/(\d+)\/rescan$/, ({ id }) => jobs.scan(id)],
     ['POST', /^\/api\/rescan$/, async () => (await Promise.all(store.all('SELECT id FROM folders').map((f) => jobs.scan(f.id)))).filter(Boolean)],
     ['DELETE', /^\/api\/folders\/(\d+)$/, async ({ id }) => { const f = folder(id), s = sources.get(id); shared.find(([m, re]) => m === 'DELETE' && re.test('/api/folders/1'))[2]({ id }); if (s) removed.set(f.path, s); sources.delete(id); await handles.delete(id); }],

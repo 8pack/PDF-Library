@@ -21,6 +21,8 @@ export async function api(method, path, body) {
   if (!r.ok) throw Object.assign(new Error(j.error ?? 'Something went wrong.'), { status: r.status });
   return j;
 }
+/** For requests that a helper started before an update doesn't know yet. */
+const helper = (path, body) => api('POST', path, body).catch((e) => { throw e.message === 'Not found.' ? new Error('This needs a restart first: Settings → Performance and backup → Restart the helper.') : e; });
 export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const go = (hash) => { location.hash = hash; };
 export const openAt = (id, page) => go(`#/view/${id}${page ? '/' + page : ''}`);
@@ -31,7 +33,7 @@ class App {
   settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({}); pcs = $state.raw({});
   route = $state.raw({ page: 'library' });
   waiting = $state(false); failed = $state(false); backupDue = $state(savedAt()); // Website only.
-  toast = $state.raw(null); dropped = $state.raw(null); asking = $state.raw(null); // asking: PDFs about to go into Default or out of it.
+  toast = $state.raw(null); dropped = $state.raw(null); asking = $state.raw(null); confirm = $state.raw(null); // confirm: { title, text, path, label, go } for ConfirmDialog. asking: PDFs about to go into Default or out of it.
   // Kept here so they are still in place after closing the viewer.
   q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; multi = $state(false); scroll = 0;
 
@@ -139,7 +141,7 @@ class App {
       let n = 0;
       for (const f of folders) if (await web.reconnect(f)) n++;
       await this.load();
-      if (n < folders.length) this.say('Some folders are still not connected, so their PDFs can’t be opened yet.');
+      if (n < folders.length) this.say('Some folders are still not connected, so their PDFs can’t be opened yet. If one was moved, press Relocate next to it in Settings → Folders.');
     });
   }
   later(days) { this.backupDue = Date.now() + days * DAY; try { localStorage.setItem(SAVED, String(this.backupDue)); } catch {} }
@@ -175,8 +177,8 @@ class App {
   }
   toggleFilter(id) { this.tagFilter = this.tagFilter.includes(id) ? this.tagFilter.filter((t) => t !== id) : [...this.tagFilter, id]; }
   open(m, page) {
-    if (m.state === 'offline') return this.say(web ? `Connect the folder “${m.folder}” again to open this PDF.` : `Plug in the drive that holds “${m.folder}” to open this manual.`);
-    if (m.state === 'missing') return this.say('This file is missing. If you moved it, add its new folder or press Rescan.');
+    if (m.state === 'offline') return this.say(web ? `Connect the folder “${m.folder}” again to open this PDF.` : `“${m.folder}” can’t be reached. Plug its drive in, or if the folder was moved, relocate it in Settings → Folders.`);
+    if (m.state === 'missing') return this.say('This file is missing. If you moved it, right-click it and choose Relocate.');
     openAt(m.id, page);
   }
   reveal(m) { return this.try(() => api('POST', `/manuals/${m.id}/reveal`)); }
@@ -191,6 +193,30 @@ class App {
   }
   /** what: a path for the helper, or what the browser's folder window returned. */
   async addFolder(what) { return this.try(async () => { web?.persist(); const r = await api('POST', '/folders', web ? what : { path: what }); this.say('Folder added. Its manuals appear as they are found.'); this.refresh(); return r; }); }
+  /** Asks where a folder is now. Must be called from a click. */
+  relocateFolder(f) {
+    return this.try(async () => {
+      const done = async (name) => { await this.load(); this.say(`“${name}” is connected again. Its PDFs are being checked.`); };
+      if (web) { if (await web.relocate(f)) await done(f.name); return; }
+      const { path } = await helper('/pick-folder', {});
+      if (!path) return;
+      const r = await helper(`/folders/${f.id}/relocate`, { path });
+      if (!r.unsure) return done(r.name);
+      this.confirm = { title: `Use this folder for “${f.name}”?`, path: r.path, text: 'None of its PDFs are in the same place there. Any that were renamed or moved around are still recognised, and the rest show as missing.', label: 'Use this folder', go: async () => done((await helper(`/folders/${f.id}/relocate`, { path, sure: true })).name) };
+    });
+  }
+  /** Asks where a missing PDF is now. Must be called from a click. */
+  relocate(m) {
+    if (web) return this.chooseFolder(); // A browser only gives folders. The PDF is recognised in it.
+    return this.try(async () => {
+      const { path } = await helper('/pick-pdf', {});
+      if (!path) return;
+      const r = await helper(`/manuals/${m.id}/relocate`, { path });
+      if (r.outside) { this.confirm = { title: `Add the folder “${m.name}” is in?`, path: r.outside, text: 'It isn’t in your library yet. Adding it brings this PDF back with its tags and notes, and adds any other PDFs in that folder and its subfolders.', label: 'Add folder', go: () => this.addFolder(r.outside) }; return; }
+      await this.load();
+      this.say(r.copied ? `“${m.name}” is back in Default.` : `“${m.name}” found in ${r.folder}.`);
+    });
+  }
   /** PC only: puts manuals in the public Default folder, or takes them out. */
   setDefault(ids, on) {
     return this.try(async () => {

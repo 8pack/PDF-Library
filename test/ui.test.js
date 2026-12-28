@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { edges, fitScale, linkBox, nextStop } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
+import { about, fitting } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
 import { findIcons } from '../src/lib/icons.js';
 import { groupByFolder } from '../src/lib/folders.js';
@@ -77,4 +78,10 @@ test('icons are found by name or by other words', () => {
   assert.ok(names('kitchen app').includes('Microwave')); assert.deepEqual(names('zzz'), []); assert.equal(names(' ').length, ICON_SET.length); assert.equal(names('')[0], 'None');
   assert.equal(new Set(ICON_SET.map((i) => i.name)).size, ICON_SET.length);
   for (const i of ICON_SET) assert.match(i.d, /^M[\d\sMLHVCSQAZmlhvcsqaz.-]+$/, i.name);
+});
+test('tiles: tags that fit on one line, and the second line', () => {
+  const tags = (...n) => n.map((name) => ({ name }));
+  assert.equal(fitting(tags('Baby')), 1); assert.equal(fitting(tags('Engine', 'Terios', 'Vehicle')), 2); assert.equal(fitting(tags('A very long tag name that goes on and on', 'B')), 1); assert.equal(fitting([]), 0);
+  const m = { brand: '', model: '', device: '', folder: 'Manuals', pages: 1 };
+  assert.equal(about(m), 'Manuals · 1 page'); assert.equal(about({ ...m, brand: 'Bosch', model: 'X1', pages: 20 }), 'Bosch X1 · 20 pages'); assert.equal(about({ ...m, device: 'Washer', pages: null }), 'Washer');
 });

@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
-  import { groupBy, inNav, matcher, sorters, warning } from '../lib/filter.js';
+  import { about, fitting, groupBy, inNav, matcher, sorters, warning } from '../lib/filter.js';
   import { groupByFolder } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
@@ -122,7 +122,7 @@
 
 {#snippet bars(open, dir)}<span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${-45 * dir}deg) scaleX(.55)` : 'translateY(-6px)'}"></span><span class="bar" style="opacity:{open ? 0 : 1}"></span><span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${45 * dir}deg) scaleX(.55)` : 'translateY(6px)'}"></span>{/snippet}
 {#snippet heading(g)}{#if g.to !== undefined}<button class="goto" onclick={() => jump(g.to)}>Go to subfolder {g.title} <span aria-hidden="true">→</span></button>{:else}<h2 class={['group', { sub: g.depth }]} id={g.depth === 0 ? g.key : undefined} tabindex="-1" title={g.path}>{g.title}</h2>{/if}{/snippet}
-{#snippet chips(m)}{#each m.all as t (t.id)}<button class="chip mini" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} title="Filter by {t.name}" onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} size={12} />{t.name}</button>{/each}{/snippet}
+{#snippet chips(m, max = Infinity)}{#each m.all.slice(0, max) as t (t.id)}<button class="chip mini" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} title="Filter by {t.name}" onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} size={12} /><span class="cut">{t.name}</span></button>{/each}{#if m.all.length > max}<button class="more" title={m.all.slice(max).map((t) => t.name).join(', ')} aria-label="{m.all.length - max} more tags" onclick={(e) => pick(e, m.id)}>+{m.all.length - max}</button>{/if}{/snippet}
 
 <div class={['app', { narrow }]}>
   <div class={['side', { open: left }]} style="--w:260px;justify-content:flex-end"><Sidebar /></div>
@@ -156,12 +156,12 @@
       </table></div>
     {:else}
       {#each groups as g (g.key)}{#if g.title}<div style="margin-left:{indent(g)}px">{@render heading(g)}</div>{/if}
-        {#if g.items.length}<div class={['grid', { rows: view.row }]} style="margin-left:{indent(g)}px;grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
-          {#each g.items as m (m.id)}<div class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok' }]}>
+        {#if g.items.length}<div class={['grid', view.key, { rows: view.row }]} style="margin-left:{indent(g)}px;grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
+          {#each g.items as m (m.id)}<div class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok', tagged: m.all.length }]}>
             <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
               <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} /></span>
-              <span class="name break">{m.name}{#if m.warn}<br><small class="warn">{m.warn}</small>{/if}</span></button>
-            {#if view.chips && m.all.length}<span class="chips">{@render chips(m)}</span>{/if}
+              <span class="text"><span class="name break">{m.name}</span>{#if m.warn}<small class="warn">{m.warn}</small>{:else if view.key === 'tiles'}<small class="muted">{about(m)}</small>{/if}</span></button>
+            {#if view.chips && m.all.length}<span class="chips">{@render chips(m, view.key === 'tiles' ? fitting(m.all) : undefined)}</span>{/if}
             <Star manual={m} class="corner" /></div>{/each}
         </div>{/if}{/each}
     {/if}
@@ -180,6 +180,8 @@
     <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
     <details><summary>Set device</summary><div class="row"><BulkDevice items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} ondone={() => (menu = null)} /></div></details>
+    {#if menu.ids.length === 1 && menu.m.lost}<button role="menuitem" onclick={act((m) => app.relocate(m.m))}>{web ? 'Choose the folder it’s in…' : menu.m.state === 'missing' ? 'Relocate…' : 'Relocate original…'}</button>{/if}
+    {#if menu.m.state === 'offline'}{@const f = app.folders.find((x) => x.id === menu.m.folderId && x.kind === 'folder')}{#if f}<button role="menuitem" onclick={act(() => app.relocateFolder(f))}>Relocate folder…</button>{/if}{/if}
     {#if !web}<button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>{/if}
     <DefaultButtons items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} role="menuitem" onask={() => (menu = null)} />
   </div>
@@ -200,9 +202,18 @@
   .card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; overflow: hidden; content-visibility: auto; contain-intrinsic-size: auto 300px; }
   .card.sel { background: var(--sel); border-color: var(--accent); } .dim { opacity: .55; }
   .body { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 0 0 10px; border: 0; border-radius: 0 !important; background: none; user-select: none; touch-action: manipulation; }
-  .body .name { padding: 0 10px; } .thumb { flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--thumb); }
+  .text { min-width: 0; padding: 0 10px; } .text small { display: block; } .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .more { min-height: 28px; padding: 0 6px; border: 0; background: none; font-size: 12px; color: var(--muted); }
+  .thumb { flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--thumb); }
   .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 0 10px 12px; margin-top: -4px; }
   .rows .card { flex-direction: row; padding: 10px 44px 10px 12px; contain-intrinsic-size: auto 50px; } .rows .body { flex: 1; width: auto; flex-direction: row; padding: 0; text-align: left; } .rows .thumb { border-radius: 4px; } .rows .chips { padding: 0; margin: 0; max-width: 50%; justify-content: flex-end; }
+  /* Tiles and Small: every card the same height, with the picture filling its left side. */
+  :is(.tiles, .small) .card { height: var(--h); padding: 0; contain-intrinsic-size: auto var(--h); } .tiles { --h: 118px; } .small { --h: 62px; }
+  :is(.tiles, .small) .body { height: 100%; gap: 0; } :is(.tiles, .small) .thumb { align-self: stretch; height: auto !important; border-radius: 0; border-right: 1px solid var(--line); }
+  :is(.tiles, .small) .text { flex: 1; padding: 0 12px; } :is(.tiles, .small) .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; line-height: 1.3; } :is(.tiles, .small) small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tiles .name { font-weight: 600; } .tiles .text small { margin-top: 3px; } .tiles .tagged .text { align-self: flex-start; padding-top: 10px; }
+  .tiles .chips { position: absolute; left: 100px; right: 10px; bottom: 9px; max-width: none; flex-wrap: nowrap; justify-content: flex-start; gap: 4px; } .tiles .chip { min-width: 0; } .tiles .chip :global(:is(svg, img)), .more { flex: none; }
+  .small .name { font-size: 13px; } .small .card:has(.warn) .name { -webkit-line-clamp: 1; line-clamp: 1; }
+  :is(.tiles, .small) .card:has(:global(.corner.on)) .text { padding-right: 42px; } @media (hover: none) { :is(.tiles, .small) .text { padding-right: 42px; } }
   table { width: 100%; border-collapse: collapse; } td, th { padding: 8px; } tbody :is(td, th):first-child { padding-left: var(--in); } td, th { border-bottom: 1px solid var(--line); text-align: left; } tr.sel { background: var(--sel); } td .name { text-align: left; user-select: none; }
   .hit { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-align: left; background: var(--card); border-color: var(--line); } #inside { scroll-margin-top: 70px; margin-top: 8px; }
   [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 390px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }

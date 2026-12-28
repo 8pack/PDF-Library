@@ -152,11 +152,12 @@ export class Library {
       if (!l) continue; // Kept in the database, but none of its folders are in the library.
       const rank = (x) => (x.present ? 0 : 4) + (this.offline.has(x.folder_id) ? 2 : 0) + (x.kind === 'folder' ? 0 : 1);
       l.sort((a, b) => rank(a) - rank(b));
-      const best = l[0];
+      const best = l[0], own = l.filter((x) => x.kind !== 'default');
       out.push({
         id: m.id, name: basename(best.path).replace(/\.pdf$/i, ''), path: best.path, folderId: best.folder_id, folder: best.folder,
         folderIds: [...new Set(l.filter((x) => x.present || x === best).map((x) => x.folder_id))],
         copies: l.filter((x) => x.present && x !== best).map((x) => x.path),
+        lost: own.some((x) => x.present) ? null : own[0]?.path ?? (best.present ? null : best.path), // Where the original was, once it is gone.
         state: !best.present ? 'missing' : this.offline.has(best.folder_id) ? 'offline' : 'ok',
         pages: m.pages, brand: m.brand, model: m.model, device: m.device, warranty: m.warranty, notes: m.notes, favourite: !!m.favourite,
         thumb: { kind: m.thumb_kind, page: m.thumb_page, asset: m.thumb_asset, ready: m.thumb_state === 'done', v: m.hash.slice(0, 8) + '-' + m.thumb_page },

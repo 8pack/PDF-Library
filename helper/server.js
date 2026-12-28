@@ -30,7 +30,9 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   const inboxDir = path.join(dataDir, 'Inbox'), tmpDir = path.join(dataDir, 'tmp');
   await fsp.rm(tmpDir, { recursive: true, force: true }); // Only holds uploads that were cut off.
 
-  const library = async () => ({ folders: store.folders(), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), phone: phone.info(), pcs: pcs.info() });
+  /** gone: the drive is there but the folder isn't, so it was moved, renamed or deleted. */
+  const folderList = () => Promise.all(store.folders().map(async (f) => (f.offline ? { ...f, gone: await reachable(path.parse(f.path).root) } : f)));
+  const library = async () => ({ folders: await folderList(), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), phone: phone.info(), pcs: pcs.info() });
   const publisher = defaultDir ? new Publisher(defaultDir, defaultTags) : null;
   let picking = null; // Set while the folder window is open.
   let leaving = false; // Set once a stop or restart has begun.
@@ -43,17 +45,69 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     return { id: startId };
   }
 
-  async function addFolder({ path: raw, name, tags }) {
+  async function newFolder(raw) {
     const dir = need(cleanPath(raw), 'Paste a full folder path, such as D:\\Manuals.');
     if (!(await reachable(dir, 10000))) throw fail(400, 'That folder can’t be found. Check the path, or plug the drive in.');
     if (isInside(dir, dataDir) || isInside(dataDir, dir)) throw fail(400, 'That folder holds this app’s own data. Choose another one.');
     const old = store.get('SELECT * FROM folders WHERE path = ?', dir);
     if (old) throw fail(409, `“${old.name}” is already in your library.`);
+    return dir;
+  }
+  async function addFolder({ path: raw, name, tags }) {
+    const dir = await newFolder(raw);
     const id = Number(store.run('INSERT INTO folders (path, name) VALUES (?, ?)', dir, String(name || path.basename(dir) || dir).slice(0, 100)).lastInsertRowid);
     store.tagFolder(id, { add: tagIds(tags) });
     emit('library');
     jobs.scan(id).catch((e) => console.error('Scan failed:', e));
     return { id };
+  }
+
+  /** Points a folder that was moved at its new place. Folders of the library that were inside it go along. */
+  async function relocateFolder(id, { path: raw, sure }) {
+    const f = store.get('SELECT * FROM folders WHERE id = ?', id);
+    if (!f) throw fail(404, 'That folder isn’t in the library.');
+    if (f.kind !== 'folder') throw fail(409, 'This folder is part of the app and stays where it is.');
+    const dir = await newFolder(raw), to = (p) => path.join(dir, path.relative(f.path, p));
+    const inside = store.all('SELECT path FROM locations WHERE folder_id = ?', id).filter((l) => isInside(l.path, f.path));
+    if (!sure && inside.length && !inside.some((l) => fs.existsSync(to(l.path)))) return { unsure: true, path: dir };
+    const moves = [[f, dir]];
+    for (const o of store.all("SELECT * FROM folders WHERE kind = 'folder' AND id != ?", id)) {
+      if (!isInside(o.path, f.path) || await reachable(o.path) || !(await reachable(to(o.path))) || store.get('SELECT 1 FROM folders WHERE path = ?', to(o.path))) continue;
+      moves.push([o, to(o.path)]);
+    }
+    store.tx(() => {
+      for (const [o, next] of moves) {
+        store.run('UPDATE folders SET path = ?, name = ? WHERE id = ?', next, o.name === path.basename(o.path) ? path.basename(next) || next : o.name, o.id);
+        for (const l of store.all('SELECT id, path FROM locations WHERE folder_id = ?', o.id)) if (isInside(l.path, o.path)) store.run('UPDATE OR IGNORE locations SET path = ? WHERE id = ?', path.join(next, path.relative(o.path, l.path)), l.id);
+        store.offline.delete(o.id);
+      }
+    });
+    emit('library');
+    for (const [o] of moves) jobs.scan(o.id).catch((e) => console.error('Scan failed:', e));
+    return { name: store.get('SELECT name FROM folders WHERE id = ?', id).name, moved: moves.length };
+  }
+
+  /** Connects a PDF whose file was moved with the file again. Returns { outside } when no folder of the library holds the file. */
+  async function relocateFile(id, { path: raw }) {
+    const { hash } = store.row(manualId(id)), file = need(cleanPath(raw), 'Choose a PDF.');
+    const st = /\.pdf$/i.test(file) && await fsp.stat(file).catch(() => null);
+    if (!st || !st.isFile()) throw fail(400, 'That PDF can’t be found.');
+    if (await hashFile(file).catch(() => { throw fail(400, 'That PDF can’t be read. It may be open in another program.'); }) !== hash) throw fail(409, 'That is a different PDF, or another version of it. Choose the same file that went missing.');
+    const holder = store.all('SELECT * FROM folders').filter((f) => isInside(file, f.path)).sort((a, b) => b.path.length - a.path.length)[0];
+    const old = store.all('SELECT l.*, f.kind FROM locations l JOIN folders f ON f.id = l.folder_id WHERE l.manual_id = ? ORDER BY l.present', id);
+    if (holder) {
+      placeFile(store, id, holder.id, file, st);
+      jobs.scan(holder.id).catch((e) => console.error('Scan failed:', e)); // Others that were moved along with it are found too.
+    } else if (old.length && old.every((l) => l.kind === 'default' && !l.present)) { // It was only ever in Default, so it goes back there.
+      if (st.size > GITHUB_LIMIT) throw fail(413, 'GitHub doesn’t accept files over 100 MB, so this PDF can’t go in Default.');
+      const folder = defaultFolder(), target = fs.existsSync(old[0].path) || !isInside(old[0].path, folder.path) ? freeName(folder.path, path.basename(old[0].path)) : old[0].path;
+      await fsp.mkdir(path.dirname(target), { recursive: true });
+      await fsp.copyFile(file, target, fs.constants.COPYFILE_EXCL);
+      placeFile(store, id, folder.id, target, await fsp.stat(target));
+      store.run('DELETE FROM locations WHERE manual_id = ? AND folder_id = ? AND present = 0', id, folder.id);
+    } else return { outside: path.dirname(file) };
+    emit('library'); jobs.kick();
+    return { folder: holder?.name ?? 'Default', copied: !holder };
   }
 
   /** The Default folder is part of the project, so its PDFs go to GitHub and show on the website. */
@@ -168,7 +222,12 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   const routes = [
     // Changes are only taken as JSON, which another website can't send here.
     ...shared.map(([method, re, fn]) => [method, re, async ({ req, url, id, id2 }) => fn({ id, id2, q: url.searchParams.get('q') ?? '', body: ['POST', 'PATCH'].includes(method) ? await readJson(req) : undefined })]),
-    ['GET', /^\/api\/library$/, async () => { await checkFolders(store); return library(); }],
+    ['GET', /^\/api\/library$/, async () => {
+      await checkFolders(store);
+      // Default is small, so a file deleted there shows as missing without a rescan.
+      for (const l of store.all("SELECT l.id, l.path, l.folder_id FROM locations l JOIN folders f ON f.id = l.folder_id WHERE f.kind = 'default' AND l.present = 1")) if (!store.offline.has(l.folder_id) && !fs.existsSync(l.path)) store.run('UPDATE locations SET present = 0 WHERE id = ?', l.id);
+      return library();
+    }],
     ['POST', /^\/api\/manuals\/(\d+)\/reveal$/, async ({ id }) => {
       const m = store.manual(manualId(id));
       if (!m || !fs.existsSync(m.path)) throw fail(404, 'This file can’t be reached right now.');
@@ -180,12 +239,14 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
       return { id: store.addAsset(mime, need(await body(req, 5 << 20), 'That file is empty.')) };
     }],
     ['POST', /^\/api\/folders$/, async ({ req }) => addFolder(await readJson(req))],
-    ['POST', /^\/api\/pick-folder$/, async ({ req, res }) => {
+    ['POST', /^\/api\/folders\/(\d+)\/relocate$/, async ({ req, id }) => relocateFolder(id, await readJson(req))],
+    ['POST', /^\/api\/manuals\/(\d+)\/relocate$/, async ({ req, id }) => { const b = await readJson(req); return (sorting = sorting.catch(() => {}).then(() => relocateFile(id, b))); }],
+    ['POST', /^\/api\/pick-(folder|pdf)$/, async ({ req, res, url }) => {
       await readJson(req); // As for every change, only a request made by this page's own code has this type.
-      if (picking) throw fail(409, 'The folder window is already open. Look for it behind your other windows.');
+      if (picking) throw fail(409, 'A window for choosing is already open. Look for it behind your other windows.');
       const mine = picking = new AbortController(), gone = () => mine.abort();
       res.on('close', gone); // Closing or reloading the page closes the window too.
-      try { return { path: await picker(mine.signal) }; } finally { picking = null; res.off('close', gone); }
+      try { return { path: await picker(mine.signal, url.pathname.endsWith('pdf')) }; } finally { picking = null; res.off('close', gone); }
     }],
     ['POST', /^\/api\/folders\/(\d+)\/rescan$/, ({ id }) => jobs.scan(id)],
     ['POST', /^\/api\/rescan$/, async () => (await Promise.all(store.all('SELECT id FROM folders').map((f) => jobs.scan(f.id)))).filter(Boolean)],

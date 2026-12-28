@@ -23,6 +23,7 @@ class Dir {
   getFileHandle(n, o) { return this.get(n, o?.create && (() => new FileHandle(n, ''))); }
   async removeEntry(n) { this.at.delete(n); }
   async isSameEntry(o) { return o === this; }
+  async resolve() { return null; } // None of these is inside another.
 }
 class FileHandle {
   kind = 'file';
@@ -185,4 +186,13 @@ test('taking PDFs out of Default deletes the copy there and goes back to the ori
   assert.equal((await pc.find('B')).state, 'missing'); assert.equal(await pc.find('Only'), undefined);
   fs.writeFileSync(path.join(def, 'Only.pdf'), makePdf(['Only here'])); await pc.rescan(); assert.deepEqual((await pc.find('Only')).tags, [tag], 'its tags come back with it');
   for (const bad of [{ ids: [], on: true }, { ids: [a.id] }, { ids: ['1'], on: false }]) await assert.rejects(pc.api('POST', '/manuals/default', bad), { status: 400 });
+});
+
+test('website: a folder that was moved can be chosen again under its new name', async (t) => {
+  const b = await site(t), dir = new Dir('Old', { 'A.pdf': pdf('A') }), other = new Dir('Other', { 'B.pdf': pdf('B') }), id = await b.add({ handle: dir }); await b.add({ handle: other });
+  const m = await b.find('A'); await b.api('PATCH', '/manuals/' + m.id, { notes: 'mine' }); dir.denied = true;
+  assert.equal((await b.api('POST', `/folders/${id}/connect`, {})).offline, true);
+  await assert.rejects(b.api('POST', `/folders/${id}/connect`, { handle: other }), { status: 409 });
+  await b.api('POST', `/folders/${id}/connect`, { handle: new Dir('New', { 'A.pdf': pdf('A') }) }); await b.idle();
+  const l = await b.lib(), now = await b.find('A'); assert.deepEqual([l.folders.find((f) => f.id === id).name, now.id, now.state, now.notes], ['New', m.id, 'ok', 'mine']);
 });

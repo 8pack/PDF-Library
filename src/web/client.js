@@ -40,7 +40,11 @@ export async function pickFolder() {
 /** Connects a folder again after the browser has closed. Must be called from a click. Returns false when it was turned down. */
 export async function reconnect(f) {
   const handle = await request('GET', `/folders/${f.id}/handle`);
-  if (handle) { if (await handle.requestPermission({ mode: 'read' }) !== 'granted') return false; await request('POST', `/folders/${f.id}/connect`, {}); return true; }
+  if (handle) { if (await handle.requestPermission({ mode: 'read' }) !== 'granted') return false; return !(await request('POST', `/folders/${f.id}/connect`, {}))?.offline; }
+  return relocate(f);
+}
+/** Has the person choose where a folder is now. Must be called from a click. Returns false when nothing was chosen. */
+export async function relocate(f) {
   const got = await pickFolder();
   if (!got) return false;
   await request('POST', `/folders/${f.id}/connect`, got);
