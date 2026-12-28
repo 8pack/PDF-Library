@@ -18,6 +18,7 @@ import { body, headers, json, readJson, sendAsset, sendManual, sendStatic, sendT
 
 const ROOT = path.join(import.meta.dirname, '..');
 const GITHUB_LIMIT = 100 * 1024 * 1024; // GitHub refuses larger files.
+const PUBLIC_INFO = ['brand', 'model', 'device'];
 export const cleanPath = (p) => { const s = String(p ?? '').trim().replace(/^"(.*)"$/, '$1').trim(); return s && path.isAbsolute(s) ? path.resolve(s) : null; };
 
 export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), defaultDir = path.join(ROOT, 'default'), port = 4817, phonePort = 4818, pcPort = port, phoneHost, gameCheckMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
@@ -144,17 +145,19 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     for (const l of store.all('SELECT l.id, l.path, f.path folder FROM locations l JOIN folders f ON f.id = l.folder_id WHERE l.manual_id = ? AND l.present = 1', id)) if (!fs.existsSync(l.path) && await reachable(l.folder)) store.run('UPDATE locations SET present = 0 WHERE id = ?', l.id);
     return store.manual(id)?.state === 'ok';
   }
-  /** The tags shown on each Default PDF, its own and those from its folders, for the website. */
+  /** What the website shows about each Default PDF: its own tags, those from its folders, and its product info. The warranty date and notes stay private. */
   function defaultTags() {
-    const folders = store.folders(), pub = folders.find((f) => f.kind === 'default'), all = new Map(store.tags().map((t) => [t.id, t])), used = new Set(), files = {};
+    const folders = store.folders(), pub = folders.find((f) => f.kind === 'default'), all = new Map(store.tags().map((t) => [t.id, t])), used = new Set(), files = {}, info = {};
     const inherited = new Map(folders.map((f) => [f.id, f.tags]));
     for (const l of store.all('SELECT manual_id, path FROM locations WHERE folder_id = ? AND present = 1 ORDER BY path', pub?.id ?? 0)) {
       const m = store.manual(l.manual_id), tags = [...new Set([...m.tags, ...m.folderIds.flatMap((f) => inherited.get(f) ?? [])])].map((t) => all.get(t)).filter(Boolean);
       for (const t of tags) used.add(t);
-      if (tags.length) files[path.relative(pub.path, l.path).split(path.sep).join('/')] = tags.map((t) => t.name).sort();
+      const rel = path.relative(pub.path, l.path).split(path.sep).join('/'), about = PUBLIC_INFO.map((k) => [k, m[k].trim()]).filter(([, v]) => v);
+      if (tags.length) files[rel] = tags.map((t) => t.name).sort();
+      if (about.length) info[rel] = Object.fromEntries(about);
     }
     const image = (t) => { const a = t.asset && store.asset(t.asset); return a && a.data.length <= 100 * 1024 ? { image: `data:${a.mime};base64,${Buffer.from(a.data).toString('base64')}` } : {}; };
-    return tagFile([...used].sort((a, b) => (a.name < b.name ? -1 : 1)).map((t) => ({ name: t.name, color: t.color, icon: t.icon, ...image(t) })), files);
+    return tagFile([...used].sort((a, b) => (a.name < b.name ? -1 : 1)).map((t) => ({ name: t.name, color: t.color, icon: t.icon, ...image(t) })), files, info);
   }
   let sorting = Promise.resolve(); // One change to the Default folder at a time.
   const setDefault = (list, on) => (sorting = sorting.catch(() => {}).then(async () => {

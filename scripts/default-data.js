@@ -18,7 +18,7 @@ export async function buildDefaults(from, out) {
   });
   try {
     for (const file of list) {
-      const rel = path.relative(from, file).split(path.sep).join('/'), hash = await hashFile(file), entry = { path: rel, size: fs.statSync(file).size, hash, pages: null, tags: tagged.files[rel] ?? [] };
+      const rel = path.relative(from, file).split(path.sep).join('/'), hash = await hashFile(file), entry = { path: rel, size: fs.statSync(file).size, hash, pages: null, tags: tagged.files[rel] ?? [], info: tagged.info?.[rel] ?? {} };
       const to = path.join(files, rel);
       fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(file, to);
       const opened = await ask('open', { file, hash });

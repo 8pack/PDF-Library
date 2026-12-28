@@ -15,11 +15,14 @@ export function findGit(env = process.env) {
   return places.filter(Boolean).map((p) => path.join(p, process.platform === 'win32' ? 'git.exe' : 'git')).find((f) => fs.existsSync(f)) ?? null;
 }
 
-/** The tags of the Default PDFs as they are kept in the project. tags: { name, color, icon, image }. files: { path: names }. */
-export function tagFile(tags, files) { return JSON.stringify({ note: 'Made by the app. These tags are public and read-only on the website.', tags, files }, null, 2) + '\n'; }
+/** The tags and product info of the Default PDFs as they are kept in the project. tags: { name, color, icon, image }. files: { path: names }. info: { path: { brand, model, device } }. */
+export function tagFile(tags, files, info = {}) {
+  const more = Object.keys(info).length > 0;
+  return JSON.stringify({ note: `Made by the app. These tags ${more ? 'and product details ' : ''}are public and read-only on the website.`, tags, files, ...(more ? { info } : {}) }, null, 2) + '\n';
+}
 
 export class Publisher {
-  /** tags(): what the tag file should hold now. */
+  /** tags(): what the file with tags and product info should hold now. */
   constructor(dir, tags = () => NO_TAGS) { this.dir = dir; this.tags = tags; this.busy = false; }
 
   git(args, timeout = 30000) {
@@ -55,7 +58,7 @@ export class Publisher {
     const waiting = Number(await this.git(['rev-list', '--count', `${LIVE}..HEAD`]));
     if (waiting) {
       const files = (await this.git(['log', '-m', '--format=', '--name-only', '-z', `${LIVE}..HEAD`])).split('\0').map((f) => f.trim()).filter(Boolean);
-      if (!files.length || files.some((f) => !f.startsWith(prefix) || !(/\.pdf$/i.test(f) || f === prefix + TAGS))) return { ...out, blocked: 'The project has other commits that aren’t on GitHub yet. Push those first, so this button sends only PDFs and their tags.' };
+      if (!files.length || files.some((f) => !f.startsWith(prefix) || !(/\.pdf$/i.test(f) || f === prefix + TAGS))) return { ...out, blocked: 'The project has other commits that aren’t on GitHub yet. Push those first, so this button sends only PDFs, their tags and product info.' };
       out.unsent = true;
     }
     return out;
@@ -70,7 +73,7 @@ export class Publisher {
       try { await this.git(['fetch', '--quiet', 'origin', `+refs/heads/${BRANCH}:${LIVE}`], 60000); } catch (e) { console.error('Fetch failed:', e.said ?? e); throw stop('GitHub can’t be reached, so nothing was changed. Check your internet connection and GitHub sign-in, then try again.', 502); }
       const c = await this.changes(), n = c.added.length + c.changed.length + c.removed.length;
       if (c.blocked) throw stop(c.blocked);
-      if (!n && !c.tags && !c.unsent) throw stop('The website already has these PDFs and tags.');
+      if (!n && !c.tags && !c.unsent) throw stop('The website already has these PDFs, tags and product info.');
       if (!(await this.git(['merge-base', '--is-ancestor', LIVE, 'HEAD']).then(() => true, () => false))) throw stop('GitHub has newer changes than this PC. Pull them first, then try again.');
       const big = [...c.added, ...c.changed].find((f) => fs.statSync(path.join(this.dir, f)).size > LIMIT);
       if (big) throw stop(`GitHub doesn’t accept files over 100 MB. Take “${big}” out of the Default folder first.`, 413);
@@ -90,9 +93,9 @@ export class Publisher {
 
 /** The first line sums it up and the rest names every PDF. */
 export function message({ added, changed, removed, tags = false }) {
-  if (!added.length && !changed.length && !removed.length) return 'Update the tags of the Default PDFs';
+  if (!added.length && !changed.length && !removed.length) return 'Update the tags and product info of the Default PDFs';
   const all = [['Add', added], ['Update', changed], ['Remove', removed]].filter(([, l]) => l.length);
   const only = all.length === 1 && all[0][1].length === 1;
   const title = only ? `${all[0][0]} ${all[0][1][0]} ${{ Add: 'to', Update: 'in', Remove: 'from' }[all[0][0]]} the Default PDFs` : `Update the Default PDFs: ${all.map(([w, l]) => `${w.toLowerCase()} ${l.length}`).join(', ')}`;
-  return only ? title + (tags ? '\n\nUpdate tags' : '') : `${title}\n\n${all.flatMap(([w, l]) => l.map((f) => `${w} ${f}`)).join('\n')}${tags ? '\nUpdate tags' : ''}`;
+  return only ? title + (tags ? '\n\nUpdate tags and product info' : '') : `${title}\n\n${all.flatMap(([w, l]) => l.map((f) => `${w} ${f}`)).join('\n')}${tags ? '\nUpdate tags and product info' : ''}`;
 }

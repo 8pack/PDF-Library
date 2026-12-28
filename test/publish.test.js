@@ -54,7 +54,11 @@ test('Commit to website sends the tags of the Default PDFs, and no others', asyn
   assert.deepEqual([sent().files, sent().tags], [{ 'Golf.pdf': ['car', 'engine'] }, [{ name: 'car', color: 2, icon: 'Home' }, { name: 'engine', color: 7, icon: 'None' }]]);
   assert.equal((await x.changes()).tags, false);
   await x.api('PATCH', '/tags/' + car, { color: 4 }); assert.equal((await x.changes()).tags, true); await x.publish(); assert.equal(sent().tags[0].color, 4);
-  assert.equal(x.git(['log', '-1', '--format=%s', 'main'], x.hub), 'Update the tags of the Default PDFs');
+  assert.equal(x.git(['log', '-1', '--format=%s', 'main'], x.hub), 'Update the tags and product info of the Default PDFs');
+  // Product info goes along, but not the warranty date, the notes or anything about other PDFs.
+  await x.api('PATCH', '/manuals/' + golf.id, { warranty: '2030-01-02', notes: 'private' }); await x.api('PATCH', '/manuals/' + bank.id, { brand: 'Bank' }); assert.equal((await x.changes()).tags, false);
+  await x.api('PATCH', '/manuals/' + golf.id, { brand: 'VW ', device: 'Golf 4' }); assert.equal((await x.changes()).tags, true); await x.publish();
+  assert.deepEqual(sent().info, { 'Golf.pdf': { brand: 'VW', device: 'Golf 4' } }); assert.doesNotMatch(JSON.stringify(sent()), /2030|private|Bank/); assert.equal((await x.changes()).tags, false);
   await x.api('POST', '/manuals/default', { ids: [golf.id], on: false }); await x.publish(); assert.deepEqual([sent().files, sent().tags, x.live()], [{}, [], ['default/tags.json']]);
 });
 test('Commit to website can be pressed again when GitHub couldn’t be reached', async (t) => {

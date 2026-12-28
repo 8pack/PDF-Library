@@ -37,19 +37,21 @@ class App {
   // Kept here so they are still in place after closing the viewer.
   q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; multi = $state(false); scroll = 0;
 
-  /** Website only: tags that came with the Default PDFs. Read-only, and kept apart from the visitor's own. */
+  /** Website only: tags and product info that came with the Default PDFs. Read-only, and kept apart from the visitor's own. */
   fixed = $state.raw({ tags: [], manuals: {} });
   /** Those the visitor has no tag of the same name for. Where they do, that one stands in, so filtering finds both. */
   siteTags = $derived(this.fixed.tags.map((t, i) => ({ ...t, id: -1 - i })).filter((t) => !sameTag(this.tags, t.name)));
   allKnown = $derived(this.siteTags.length ? [...this.tags, ...this.siteTags].sort((a, b) => a.name.localeCompare(b.name)) : this.tags);
   tagById = $derived(new Map(this.allKnown.map((t) => [t.id, t])));
+  /** Shows the website's product info in place of the visitor's. given: the fields it fills, which can't be changed here. */
+  dress(m) { const given = this.fixed.info?.[m.id]; return given ? { ...m, ...given, given } : m; }
   fixedOn(m) { return (this.fixed.manuals[m.id] ?? []).map((n) => sameTag(this.allKnown, n)).filter(Boolean); }
   byId = $derived(new Map(this.manuals.map((m) => [m.id, m])));
   folderTags = $derived(new Map(this.folders.map((f) => [f.id, f.tags])));
   /** Folders the browser has to be given again before their PDFs can be opened. */
   cut = $derived(web ? this.folders.filter((f) => f.offline && f.kind === 'folder') : []);
   /** Tags and notes exist only in this browser, so ask for a backup now and then. */
-  remind = $derived(!!web && Date.now() > this.backupDue && this.manuals.some((m) => m.tags.length || m.notes || m.brand || m.model || m.device || m.warranty || m.saved.length));
+  remind = $derived(!!web && Date.now() > this.backupDue && this.manuals.some((m) => m.tags.length || m.notes || ['brand', 'model', 'device'].some((k) => m[k] && !m.given?.[k]) || m.warranty || m.saved.length));
   /** The public Default folder, on the PC where it can be changed. */
   pub = $derived(web || viewing ? null : this.folders.find((f) => f.kind === 'default') ?? null);
   isPublic(m) { return !!this.pub && m.folderIds.includes(this.pub.id); }
@@ -62,7 +64,7 @@ class App {
 
   async load() {
     const l = await api('GET', '/library');
-    this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals; this.status = l.status ?? null; this.phone = l.phone ?? {}; this.pcs = l.pcs ?? {}; this.fixed = l.fixed ?? { tags: [], manuals: {} };
+    this.fixed = l.fixed ?? { tags: [], manuals: {} }; this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals.map((m) => this.dress(m)); this.status = l.status ?? null; this.phone = l.phone ?? {}; this.pcs = l.pcs ?? {};
     if (viewing) Object.assign(l.settings, mine());
     if (!this.saving) { this.settings = l.settings; applyLook(l.settings.theme, l.settings.border); }
     this.ready = true; this.down = false;
@@ -73,7 +75,7 @@ class App {
     if (document.hidden || this.refreshing) return;
     this.refreshing = setTimeout(async () => { this.stale = false; try { await this.load(); } catch { this.down = true; } finally { this.refreshing = null; if (this.stale) this.refresh(); } }, 120);
   }
-  patch(m) { if (m) this.manuals = this.manuals.map((x) => (x.id === m.id ? m : x)); }
+  patch(got) { const m = got && this.dress(got); if (m) this.manuals = this.manuals.map((x) => (x.id === m.id ? m : x)); }
   /** Another PC gets no live updates, so it looks again every minute and whenever its window is shown. */
   watch() {
     let timer;
@@ -161,9 +163,11 @@ class App {
   }
   update(id, patch) { return this.try(async () => this.patch(await api('PATCH', '/manuals/' + id, patch))); }
   favourite(ids, on) { this.manuals = this.manuals.map((m) => (ids.includes(m.id) ? { ...m, favourite: on } : m)); return this.try(() => api('POST', '/manuals/bulk', { ids, favourite: on })); }
-  async tag(ids, change) { return this.try(async () => { const r = await api('POST', '/manuals/bulk', { ids, ...change }); this.tags = r.tags; const by = new Map(r.manuals.map((m) => [m.id, m])); this.manuals = this.manuals.map((m) => by.get(m.id) ?? m); return r; }); }
+  async tag(ids, change) { return this.try(async () => { const r = await api('POST', '/manuals/bulk', { ids, ...change }); this.tags = r.tags; const by = new Map(r.manuals.map((m) => [m.id, this.dress(m)])); this.manuals = this.manuals.map((m) => by.get(m.id) ?? m); return r; }); }
   /** Sets the device on several PDFs. Undo gives each its own back. */
-  async setDevice(ids, device) {
+  async setDevice(all, device) {
+    const ids = all.filter((i) => !this.byId.get(i)?.given?.device);
+    if (!ids.length) return this.say('The device of these PDFs comes with this website and can’t be changed.');
     const old = Map.groupBy(ids.map((i) => this.byId.get(i)).filter((m) => m && m.device !== device), (m) => m.device), n = [...old.values()].flat().length;
     if (!n || !(await this.tag([...old.values()].flat().map((m) => m.id), { device }))) return;
     this.say(device ? `Device set to “${device}” on ${plural(n, 'PDF')}` : `Device cleared on ${plural(n, 'PDF')}`, async () => { for (const [was, list] of old) await this.tag(list.map((m) => m.id), { device: was }); });

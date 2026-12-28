@@ -9,6 +9,7 @@
   import Field from './Field.svelte';
   import TagIcon from './TagIcon.svelte';
   let { picked, order } = $props();
+  const INFO = [['brand', 'Brand', 'Used by Group by brand'], ['model', 'Model number'], ['device', 'Device', 'Used by Group by device']];
   const one = $derived(picked.length > 1 || (app.multi && !picked.length) ? null : picked[0] ?? app.byId.get(app.sel));
   const own = $derived(one ? one.tags.map((t) => app.tagById.get(t)).filter(Boolean) : []), fromFolder = $derived(one ? app.fromFolders(one).map((t) => app.tagById.get(t)).filter(Boolean) : []);
   const fixed = $derived(one ? app.fixedOn(one) : []);
@@ -48,9 +49,8 @@
       {#if fromFolder.length}<span class="cap">From folder</span><div class="row">{#each fromFolder as t (t.id)}<span class="chip mini" style={tint(t)}>{t.name}</span>{/each}</div>{/if}
       {#if fixed.length}<span class="cap">From this website</span><div class="row">{#each fixed as t (t.id)}<span class="chip mini" style={tint(t)}><TagIcon tag={t} size={12} />{t.name}</span>{/each}</div>{/if}
       <details open><summary>Product info</summary><div class="col">
-        <Field label="Brand" value={one.brand} placeholder="Used by Group by brand" onsave={(v) => app.update(one.id, { brand: v })} />
-        <Field label="Model number" value={one.model} onsave={(v) => app.update(one.id, { model: v })} />
-        <Field label="Device" value={one.device} placeholder="Used by Group by device" onsave={(v) => app.update(one.id, { device: v })} />
+        {#each INFO as [k, label, placeholder] (k)}{#if one.given?.[k]}<span class="break"><span class="muted">{label}</span><br>{one[k]}</span>{:else}<Field {label} value={one[k]} {placeholder} onsave={(v) => app.update(one.id, { [k]: v })} />{/if}{/each}
+        {#if one.given}<span class="muted">Product info that came with this website can’t be changed.</span>{/if}
         <Field label="Warranty ends" type="date" value={one.warranty} onsave={(v) => app.update(one.id, { warranty: v })} />
         {#if warranty(one)}<span class="warn">{warranty(one)}</span>{/if}</div></details>
       <details open><summary>Notes</summary><Field label="" aria-label="Notes" rows={4} placeholder="Filter part number, last descaled…" value={one.notes} onsave={(v) => app.update(one.id, { notes: v })} /></details>

@@ -169,11 +169,11 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     },
   };
 
-  /** The website's own tags on the Default PDFs. They live outside the visitor's library, so nothing here can change them. */
+  /** The website's own tags and product info on the Default PDFs. They live outside the visitor's library, so nothing here can change them. */
   function fixedTags() {
-    const by = new Map((defaults?.entries ?? []).map((e) => [e.path, e.tags ?? []])), manuals = {};
-    for (const l of store.all('SELECT l.manual_id id, l.path, f.path root FROM locations l JOIN folders f ON f.id = l.folder_id WHERE f.kind = \'default\' AND l.present = 1')) { const names = by.get(l.path.slice(l.root.length + 1)); if (names?.length) manuals[l.id] = names; }
-    return { tags: defaults?.tags ?? [], manuals };
+    const by = new Map((defaults?.entries ?? []).map((e) => [e.path, e])), manuals = {}, info = {};
+    for (const l of store.all('SELECT l.manual_id id, l.path, f.path root FROM locations l JOIN folders f ON f.id = l.folder_id WHERE f.kind = \'default\' AND l.present = 1')) { const e = by.get(l.path.slice(l.root.length + 1)); if (e?.tags?.length) manuals[l.id] = e.tags; if (Object.keys(e?.info ?? {}).length) info[l.id] = e.info; }
+    return { tags: defaults?.tags ?? [], manuals, info };
   }
 
   // ---- requests
