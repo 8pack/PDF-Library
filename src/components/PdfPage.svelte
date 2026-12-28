@@ -3,18 +3,18 @@
   import { tick } from 'svelte';
   import { edges, fitScale, linkBox, nextStop } from '../lib/page.js';
   import { pageOf, pdfjs } from '../lib/pdf.js';
-  let { pdf, page, zoom = 'fit', find = '', onpage, onscale, onedges } = $props();
+  let { pdf, page, zoom = 'fit', angle = 0, find = '', onpage, onscale, onedges } = $props();
   let box, sheet = $state(), canvas = $state(), layer = $state(), width = $state(0), full = $state(0), links = $state.raw([]), size = $state.raw({ w: 0, h: 0 }), error = $state(''), drawn = $state(0);
 
   $effect(() => {
-    const n = page, z = zoom, w = width, h = zoom === 'height' ? full : 0; // Only Fit height needs drawing again when the height changes.
+    const n = page, z = zoom, a = angle, w = width, h = zoom === 'height' ? full : 0; // Only Fit height needs drawing again when the height changes.
     if (!w || !canvas) return;
     let old = false, shown = false, task, text;
     const t = setTimeout(async () => {
       try {
         const p = await pdf.getPage(n);
         if (old) return;
-        const one = p.getViewport({ scale: 1 }), scale = fitScale(z, one, { width: w, height: h, bar: box.offsetWidth - w }), vp = p.getViewport({ scale });
+        const rotation = (p.rotate + a) % 360, one = p.getViewport({ scale: 1, rotation }), scale = fitScale(z, one, { width: w, height: h, bar: box.offsetWidth - w }), vp = p.getViewport({ scale, rotation });
         onscale?.(scale);
         // Sharp on high-resolution screens, but never more pixels than a browser can hold.
         const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(16e6 / (vp.width * vp.height)));
@@ -91,8 +91,10 @@
   .scroll { flex: 1; min-width: 0; height: 100%; overflow: auto; padding: 16px; background: var(--thumb); scrollbar-gutter: stable; }
   .sheet { position: relative; margin: 0 auto; background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.35); } canvas { display: block; }
   a { position: absolute; z-index: 2; } a:hover { background: rgba(80,130,255,.18); }
-  .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; forced-color-adjust: none; text-size-adjust: none; color-scheme: only light;
+  .textLayer { --scale-round-x: 1px; --scale-round-y: 1px; position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; forced-color-adjust: none; text-size-adjust: none; color-scheme: only light;
     --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+  /* PDF.js lays the text out as if the page were upright, then the whole layer is turned. */
+  .textLayer:global([data-main-rotation='90']) { transform: rotate(90deg) translateY(-100%); } .textLayer:global([data-main-rotation='180']) { transform: rotate(180deg) translate(-100%, -100%); } .textLayer:global([data-main-rotation='270']) { transform: rotate(270deg) translateX(-100%); }
   .textLayer :global(:is(span, br)) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0 0; }
   .textLayer > :global(:not(.markedContent)), .textLayer :global(.markedContent span:not(.markedContent)) { z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
   .textLayer :global(.markedContent) { display: contents; }

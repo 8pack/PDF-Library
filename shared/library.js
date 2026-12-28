@@ -1,4 +1,5 @@
 // All reads and writes of the library's SQLite database. Shared by the helper (Node's SQLite) and the website (SQLite inside the browser).
+import { rotated } from './turn.js';
 
 const SOFT_COLORS = 13; // The numbered colours in src/lib/icons.js. Any other colour is kept as #rrggbb.
 export const DEFAULT_SETTINGS = {
@@ -50,6 +51,11 @@ CREATE TABLE IF NOT EXISTS saved_pages (
   id INTEGER PRIMARY KEY, manual_id INTEGER NOT NULL REFERENCES manuals(id) ON DELETE CASCADE,
   page INTEGER NOT NULL, label TEXT NOT NULL, UNIQUE (manual_id, page)
 );
+-- Pages turned by hand, in degrees clockwise. Page 0 is the whole PDF.
+CREATE TABLE IF NOT EXISTS rotations (
+  manual_id INTEGER NOT NULL REFERENCES manuals(id) ON DELETE CASCADE,
+  page INTEGER NOT NULL, angle INTEGER NOT NULL, PRIMARY KEY (manual_id, page)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS page_text (
   id INTEGER PRIMARY KEY, manual_id INTEGER NOT NULL REFERENCES manuals(id) ON DELETE CASCADE,
   page INTEGER NOT NULL, text TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'pdf',
@@ -147,6 +153,7 @@ export class Library {
     const locs = byManual(this.db.prepare(`SELECT l.*, f.name folder, f.kind FROM locations l JOIN folders f ON f.id = l.folder_id ${where} ORDER BY l.id`).all());
     const tags = byManual(this.db.prepare(`SELECT * FROM manual_tags ${where}`).all());
     const saved = byManual(this.db.prepare(`SELECT * FROM saved_pages ${where} ORDER BY page`).all());
+    const turned = byManual(this.db.prepare(`SELECT * FROM rotations ${where}`).all());
     const out = [];
     for (const m of this.db.prepare(`SELECT * FROM manuals ${onlyId ? 'WHERE id = ' + Number(onlyId) : ''}`).all()) {
       const l = locs.get(m.id);
@@ -164,6 +171,7 @@ export class Library {
         thumb: { kind: m.thumb_kind, page: m.thumb_page, asset: m.thumb_asset, ready: m.thumb_state === 'done', v: m.hash.slice(0, 8) + '-' + m.thumb_page },
         lastPage: m.last_page, addedAt: m.added_at, openedAt: m.opened_at, problem: m.problem, textState: m.text_state,
         tags: (tags.get(m.id) ?? []).map((t) => t.tag_id), saved: (saved.get(m.id) ?? []).map((s) => ({ id: s.id, page: s.page, label: s.label })),
+        turned: Object.fromEntries((turned.get(m.id) ?? []).map((r) => [r.page, r.angle])),
       });
     }
     return out;
@@ -178,7 +186,13 @@ export class Library {
       if (Number.isInteger(p.lastPage) && p.lastPage > 0) this.run('UPDATE manuals SET last_page = ? WHERE id = ?', p.lastPage, id);
       if (p.opened) this.run('UPDATE manuals SET opened_at = ? WHERE id = ?', now(), id);
       if (p.thumb) this.setThumb(id, p.thumb);
+      if (p.rotate) this.setTurned(id, rotated(this.turned(id), p.rotate));
     });
+  }
+  turned(id) { return Object.fromEntries(this.all('SELECT page, angle FROM rotations WHERE manual_id = ?', id).map((r) => [r.page, r.angle])); }
+  setTurned(id, turned) {
+    this.run('DELETE FROM rotations WHERE manual_id = ?', id);
+    for (const [page, angle] of Object.entries(turned)) this.run('INSERT INTO rotations VALUES (?, ?, ?)', id, Number(page), angle);
   }
   setThumb(id, { kind, page, asset }) {
     if (!['page', 'image', 'icon'].includes(kind)) return;
@@ -345,6 +359,7 @@ export class Library {
         thumb: { kind: m.thumb_kind, page: m.thumb_page, asset: m.thumb_asset }, lastPage: m.last_page, addedAt: m.added_at, openedAt: m.opened_at,
         tags: names(this.all('SELECT tag_id FROM manual_tags WHERE manual_id = ?', m.id)),
         saved: this.all('SELECT page, label FROM saved_pages WHERE manual_id = ? ORDER BY page', m.id).map((s) => ({ ...s })),
+        turned: this.turned(m.id),
       };
     });
     const tags = this.all('SELECT name, color, icon, asset FROM tags').map((t) => { if (t.asset) used.add(t.asset); return { ...t }; });
@@ -381,6 +396,7 @@ export class Library {
         this.tagManuals([id], { add: (m.tags ?? []).map((n) => this.ensureTag(str(n))).filter(Boolean) });
         this.run('DELETE FROM saved_pages WHERE manual_id = ?', id);
         for (const s of m.saved ?? []) if (Number.isInteger(s.page)) this.savePage(id, s.page, str(s.label));
+        if (m.turned && typeof m.turned === 'object') this.setTurned(id, Object.entries(m.turned).reduce((t, [page, by]) => rotated(t, { page: Number(page), by }), {})); // Older backups don't say.
         restored++;
       }
       const added = [];

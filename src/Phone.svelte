@@ -4,6 +4,7 @@
   import { applyLook } from './lib/looks.js';
   import { matcher, sorters } from './lib/filter.js';
   import { tint } from './lib/icons.js';
+  import { angleOf } from '../shared/turn.js';
   import Thumb from './components/Thumb.svelte';
   import TagIcon from './components/TagIcon.svelte';
   let lib = $state.raw(null), locked = $state(false), pin = $state(''), message = $state(''), q = $state(''), hits = $state.raw([]), tag = $state(null);
@@ -26,7 +27,7 @@
 </script>
 {#if locked}<form class="lock" onsubmit={login}><h1>Personal PDF Library</h1><label>PIN <input type="password" inputmode="numeric" autocomplete="off" maxlength="6" bind:value={pin}></label><button class="primary" disabled={pin.length !== 6}>Open</button>{#if message}<span class="warn" role="alert">{message}</span>{/if}</form>
 {:else if open}<div class="read"><header><button onclick={() => history.back()}>← Back</button><strong class="grow">{open.name}</strong></header>
-  {#if pdf && Page}<Page bind:this={sheet} {pdf} {page} {zoom} onpage={turn} onscale={(s) => (scale = s)} />{:else}<p class="lock">{message || 'Opening…'}</p>{/if}
+  {#if pdf && Page}<Page bind:this={sheet} {pdf} {page} {zoom} angle={angleOf(open.turned, page)} onpage={turn} onscale={(s) => (scale = s)} />{:else}<p class="lock">{message || 'Opening…'}</p>{/if}
   {#if pdf}<footer><button onclick={() => turn(page - 1)} disabled={page <= 1} aria-label="Previous page">‹</button><label><input type="number" inputmode="numeric" aria-label="Page" value={page} onchange={(e) => { turn(Number(e.target.value)); e.target.value = page; }}> / {pdf.numPages}</label><button onclick={() => turn(page + 1)} disabled={page >= pdf.numPages} aria-label="Next page">›</button><button onclick={() => (zoom = Math.max(.25, scale / 1.3))} aria-label="Zoom out">−</button><button onclick={() => (zoom = 'fit')}>Fit</button><button onclick={() => (zoom = Math.min(5, scale * 1.3))} aria-label="Zoom in">+</button></footer>
     {#if open.saved.length}<div class="saved">{#each open.saved as s (s.id)}<button class="chip" aria-pressed={s.page === page} onclick={() => turn(s.page)}>{s.label} · {s.page}</button>{/each}</div>{/if}{/if}</div>
 {:else if lib}<main>

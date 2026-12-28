@@ -187,6 +187,8 @@ test('a backup restores everything into an empty library', async (t) => {
   await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['descale'], favourite: true });
   await x.api('PATCH', '/manuals/' + m.id, { notes: 'Descaled in May', brand: 'Acme', model: 'K-1', device: 'Kettle', warranty: '2028-01-01', lastPage: 2, thumb: { kind: 'image', asset } });
   await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Descaling' });
+  await x.api('PATCH', '/manuals/' + m.id, { rotate: { page: 0, by: 90 } });
+  assert.deepEqual((await x.api('PATCH', '/manuals/' + m.id, { rotate: { page: 2, by: 180 } })).turned, { 0: 90, 2: 180 });
   await x.api('PATCH', '/settings', { theme: 'forest', games: ['game.exe'], phonePin: '123456' });
   const backup = await x.api('GET', '/backup');
   assert.ok(!JSON.stringify(backup).includes('phonePin'));
@@ -194,7 +196,7 @@ test('a backup restores everything into an empty library', async (t) => {
   assert.deepEqual(await y.api('POST', '/backup', backup), { restored: 1, folders: 1 });
   await y.idle();
   const l = await y.lib(), n = l.manuals[0], names = (ids) => ids.map((i) => l.tags.find((k) => k.id === i).name);
-  assert.deepEqual([n.name, n.notes, n.brand, n.model, n.device, n.warranty, n.favourite, n.lastPage, n.saved[0].label, n.thumb.kind], ['Kettle', 'Descaled in May', 'Acme', 'K-1', 'Kettle', '2028-01-01', true, 2, 'Descaling', 'image']);
+  assert.deepEqual([n.name, n.notes, n.brand, n.model, n.device, n.warranty, n.favourite, n.lastPage, n.saved[0].label, n.thumb.kind, n.turned], ['Kettle', 'Descaled in May', 'Acme', 'K-1', 'Kettle', '2028-01-01', true, 2, 'Descaling', 'image', { 0: 90, 2: 180 }]);
   assert.deepEqual([names(n.tags), names(l.folders[0].tags), l.settings.theme, l.settings.games], [['descale'], ['kitchen'], 'forest', ['game.exe']]);
   assert.equal((await fetch(`${y.url}/api/assets/${n.thumb.asset}`)).headers.get('content-type'), 'image/png');
   await assert.rejects(y.api('POST', '/backup', { app: 'other' }), { status: 400 });

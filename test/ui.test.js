@@ -9,6 +9,7 @@ import { ICON_SET } from '../src/lib/icon-set.js';
 import { findIcons } from '../src/lib/icons.js';
 import { groupByFolder } from '../src/lib/folders.js';
 import { sameTag, saveTag } from '../src/lib/tags.js';
+import { angleOf, rotated } from '../shared/turn.js';
 import { setup, until } from './util.js';
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
@@ -23,6 +24,14 @@ test('links sit in the right place on the page, also when it is turned', async (
   const p = await (await task.promise).getPage(1), [, , W, H] = p.view;
   assert.deepEqual(linkBox(p.getViewport({ scale: 2, rotation: 0 }), [10, 20, 40, 30]), { x: 20, y: (H - 30) * 2, w: 60, h: 20 });
   assert.deepEqual(linkBox(p.getViewport({ scale: 1, rotation: 180 }), [10, 20, 40, 30]), { x: W - 40, y: 20, w: 30, h: 10 });
+});
+test('turning a page adds to turning the whole PDF', () => {
+  let t = rotated({}, { page: 0, by: 90 }); t = rotated(t, { page: 3, by: -90 });
+  assert.deepEqual([t, angleOf(t, 1), angleOf(t, 3)], [{ 0: 90, 3: 270 }, 90, 0]);
+  t = rotated(t, { page: 3, by: 180 }); assert.deepEqual([t, angleOf(t, 3)], [{ 0: 90, 3: 90 }, 180]);
+  assert.deepEqual(rotated(t, { page: 3, by: 270 }), { 0: 90 }, 'nothing is kept for a page that is back');
+  for (const bad of [{ page: 1, by: 45 }, { page: -1, by: 90 }, { page: 1.5, by: 90 }, { by: 90 }, {}]) assert.deepEqual(rotated(t, bad), t);
+  assert.deepEqual([rotated(t, { reset: true }), angleOf(undefined, 1)], [{}, 0]);
 });
 test('grouping by folder indents subfolders and links to the ones added themselves', () => {
   const show = (l, f, p) => groupByFolder(l, f, p).map((g) => '  '.repeat(g.depth) + (g.to === undefined ? g.title + ':' + g.items.map((m) => m.id) : '> ' + g.title));
