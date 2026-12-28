@@ -33,6 +33,7 @@ class App {
   settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({}); pcs = $state.raw({});
   route = $state.raw({ page: 'library' });
   waiting = $state(false); failed = $state(false); backupDue = $state(savedAt()); // Website only.
+  offer = $state.raw(null); copying = $state.raw(null); // Website without remembered folders: { folder } or { dropped } for CopyDialog, and the copy being made.
   toast = $state.raw(null); dropped = $state.raw(null); asking = $state.raw(null); confirm = $state.raw(null); // confirm: { title, text, path, label, go } for ConfirmDialog. asking: PDFs about to go into Default or out of it.
   // Kept here so they are still in place after closing the viewer.
   q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; multi = $state(false); scroll = 0;
@@ -130,6 +131,11 @@ class App {
       else if (event === 'status') this.status = data;
       else if (event === 'manual') this.patch(data);
       else if (event === 'unread') this.say(data.n ? `${plural(data.n, 'file')} in “${data.folder}” couldn’t be read. If the folder is in iCloud, download it in Finder first, then add it again.` : `“${data.folder}” couldn’t be read. Remove it, then add it again.`);
+      else if (event === 'copying') this.copying = data && 'id' in data ? data : null;
+      else if (event === 'copied') {
+        if (data.full) this.say(`There isn’t enough room in this browser to keep ${data.had ? 'the new PDFs of' : 'a copy of'} “${data.name}”. ${data.had ? 'Its earlier copy is still here.' : 'It works until you close this page.'}`);
+        else this.say(`“${data.name}” is kept in this browser.${data.failed ? ` ${plural(data.failed, 'file')} couldn’t be copied. If the folder is in iCloud, download it in Finder first, then press Update from folder.` : ''}`);
+      }
       else if (event === 'library' && this.ready) this.refresh();
     });
     this.load().then(() => { this.waiting = false; }, () => { this.failed = true; });
@@ -138,11 +144,27 @@ class App {
     if (document.hidden) seen();
   }
   /** Website only: has the browser ask for a folder, then adds it. */
-  async chooseFolder() { return this.try(async () => { const got = await web.pickFolder(); if (got) return this.addFolder(got); }); }
+  async chooseFolder() { if (!web.remembers) { this.offer = {}; return true; } return this.try(async () => { const got = await web.pickFolder(); if (got) return this.addFolder(got); }); }
+  /** What was picked last time in CopyDialog. */
+  get keepCopy() { try { return localStorage.getItem('keep-copy') !== 'no'; } catch { return true; } }
+  /** Goes on after CopyDialog. Must be called from its click, because it may open the browser's window. */
+  takeOffer({ folder, dropped, keep }) {
+    try { localStorage.setItem('keep-copy', keep ? 'yes' : 'no'); } catch {}
+    return this.try(async () => {
+      if (folder) return await this.joined(folder, web.reconnect(folder, keep), keep);
+      for (const got of dropped ?? [await web.pickFolder()]) if (got) await this.addFolder({ ...got, keep });
+    });
+  }
+  /** With a copy, only the copy speaks. It can be done before this is, and it may have to say that there was no room. */
+  async joined(f, asked, copy) { if (await asked) { if (copy) web.persist(); else this.say(`“${f.name}” is connected again.`); await this.load(); } }
+  /** Chooses a folder that has a copy once more, so that the copy gets what is new. Must be called from a click. */
+  updateCopy(f) { return this.try(() => this.joined(f, web.reconnect(f), true)); }
+  async setCopy(f, on) { return this.try(async () => { if ((await api('POST', `/folders/${f.id}/copy`, { on }))?.choose) this.offer = { folder: f }; else { if (on) web.persist(); await this.load(); } }); }
   async reconnect(folders = this.cut) {
     return this.try(async () => {
       if (!web.remembers) { // Only one window can open for each click.
-        if (await web.reconnect(folders[0])) { await this.load(); this.say(`“${folders[0].name}” is connected again.`); }
+        if (folders[0].copy) return await this.joined(folders[0], web.reconnect(folders[0]), true); // Its copy was cut off and carries on.
+        this.offer = { folder: folders[0] };
         return;
       }
       let n = 0;

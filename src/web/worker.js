@@ -24,11 +24,34 @@ async function loadDefaults() {
   const get = async (p) => { const r = await fetch('/default-data/' + p); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.json(); };
   try { return { entries: await get('index.json'), tags: await get('tags.json').catch(() => []), text: (hash) => get(hash + '.json'), thumb: (hash) => `/default-data/${hash}.webp` }; } catch (e) { console.error('The Default PDFs could not be loaded:', e); return null; }
 }
+/** Where copies of folders go: files in the browser's own storage, out of reach of every other site. */
+async function copyFiles(root) {
+  const dir = await root.getDirectoryHandle('Copies', { create: true });
+  return {
+    async write(name, file) {
+      const out = await (await dir.getFileHandle(name, { create: true })).createSyncAccessHandle(), from = file.stream().getReader();
+      try {
+        for (let at = 0; ;) {
+          const { done, value } = await from.read();
+          if (done) break;
+          let n; try { n = out.write(value, { at }); } catch { n = -1; }
+          if (n !== value.length) throw Object.assign(new Error('No room left'), { name: 'QuotaExceededError' });
+          at += n;
+        }
+        await out.flush();
+      } finally { await out.close(); }
+    },
+    read: async (name) => (await dir.getFileHandle(name)).getFile(),
+    remove: (name) => dir.removeEntry(name),
+    async list() { const out = []; for await (const e of dir.values()) out.push(e.name); return out; },
+    async free() { const { quota, usage } = await navigator.storage.estimate?.() ?? {}; return quota ? quota - usage : Infinity; },
+  };
+}
 async function start() {
   const root = await navigator.storage.getDirectory(); // Fails in a private window in some browsers.
   const inbox = 'createWritable' in FileSystemFileHandle.prototype ? await root.getDirectoryHandle('Inbox', { create: true }) : null;
   const [db, defaults] = await Promise.all([openDb(), loadDefaults()]);
-  return createBackend({ db, handles, inbox, defaults, ask, emit: (event, data = {}) => postMessage({ event, data }) });
+  return createBackend({ db, handles, inbox, defaults, copyFiles: await copyFiles(root), ask, emit: (event, data = {}) => postMessage({ event, data }) });
 }
 
 // The database belongs to one tab at a time. A second tab waits here until the first one is closed.

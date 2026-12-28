@@ -46,13 +46,13 @@ export async function pickFolder() {
   return got;
 }
 /** Connects a folder again after the browser has closed. Must be called from a click. Returns false when it was turned down. */
-export async function reconnect(f) {
+export async function reconnect(f, keep) {
   // Safari and Firefox can't be asked for permission again, even for a folder that Safari once handed over. Its window has to open straight from the click.
   if (!remembers) {
     const got = await pickFolder();
     if (!got) return false;
     if (!sameFolder(f, got.name)) throw new Error(`That was “${got.name}”, but this is for “${f.name}”. If the folder was renamed or moved, press Relocate next to it in Settings → Folders.`);
-    await request('POST', `/folders/${f.id}/connect`, got);
+    await request('POST', `/folders/${f.id}/connect`, { ...got, keep });
     return true;
   }
   const handle = await request('GET', `/folders/${f.id}/handle`);

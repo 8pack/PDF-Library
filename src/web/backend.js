@@ -2,15 +2,16 @@
 import { ASSET_TYPES, Library, basename } from '../../shared/library.js';
 import { createManual, placeFile, scanFolder, tidyInbox } from '../../shared/scan.js';
 import { fail, libraryRoutes, need } from '../../shared/routes.js';
+import { createCopies } from './copies.js';
 import { defaultSource, handleSource, isInside, key, listSource, sha256 } from './sources.js';
 
 /**
  * db: see shared/library.js. emit(event, data): tells the page. ask(op, args): has the page read a PDF.
  * handles: get(id), put(id, handle), delete(id) for remembered folders. inbox: a folder handle inside the browser.
- * defaults: { entries, tags, text(hash), thumb(hash) } made when the site was built, or null when they couldn't be loaded.
+ * copyFiles: see copies.js. defaults: { entries, tags, text(hash), thumb(hash) } made when the site was built, or null when they couldn't be loaded.
  */
-export async function createBackend({ db, emit, ask, handles, inbox, defaults }) {
-  const store = new Library(db), sources = new Map(), removed = new Map();
+export async function createBackend({ db, emit, ask, handles, inbox, defaults, copyFiles }) {
+  const store = new Library(db), sources = new Map(), removed = new Map(), copies = createCopies({ store, files: copyFiles, emit });
   db.exec('CREATE TABLE IF NOT EXISTS thumbs (hash TEXT NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (hash, page))');
   db.exec('DELETE FROM thumbs WHERE hash NOT IN (SELECT hash FROM manuals)');
   const folder = (id) => store.get('SELECT * FROM folders WHERE id = ?', id) ?? (() => { throw fail(404, 'That folder isn’t in the library.'); })();
@@ -51,21 +52,30 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     for (let i = 2; store.get('SELECT 1 FROM folders WHERE path = ?', p); i++) p = `${clean} (${i})`;
     return p;
   }
-  async function connect(id, { handle, files }) {
+  /** keep: also keep a copy in this browser. Left out, a folder that has one gets it brought up to date. */
+  async function connect(id, { handle, files, keep }) {
     if (handle) await handles.put(id, handle); else await handles.delete(id); // An older one is of no use any more.
     sources.set(id, handle ? handleSource(handle) : listSource(files));
     store.offline.delete(id);
+    if (files && (keep ?? copies.info(id))) copies.run(id, sources.get(id)); else if (keep === false) await copies.drop(id);
   }
-  async function addFolder({ handle, files, path, name, tags }) {
+  async function addFolder({ handle, files, path, name, tags, keep }) {
     const back = !handle && !files && removed.get(path); // Undo after removing a folder.
     if (!handle && !files && !back) throw fail(400, 'Choose a folder first.');
     if (handle) for (const [id, s] of sources) if (s.handle && await s.handle.isSameEntry(handle)) throw fail(409, `“${folder(id).name}” is already in your library.`);
     const title = back ? path : handle?.name ?? name;
     // A folder from a backup, or one from an earlier visit that this browser couldn't remember, takes its place again.
     const waiting = !back && store.get('SELECT id FROM folders WHERE path = ? AND kind = \'folder\'', title ?? '');
-    let id = waiting && !sources.has(waiting.id) ? waiting.id : null;
+    // So does one that is open from its copy, when the same folder is added once more.
+    const again = waiting && files && sources.get(waiting.id)?.copied && files.some((f) => store.get('SELECT 1 FROM locations WHERE folder_id = ? AND path = ?', waiting.id, `${title}/${f.path}`));
+    let id = waiting && (!sources.has(waiting.id) || again) ? waiting.id : null;
     if (!id) { const p = freePath(title); id = Number(store.run('INSERT INTO folders (path, name) VALUES (?, ?)', p, String(name || p).slice(0, 100)).lastInsertRowid); }
-    if (back) { sources.set(id, back); if (back.handle) await handles.put(id, back.handle); removed.delete(path); } else await connect(id, { handle, files });
+    if (back) {
+      copies.move(back.id, id); removed.delete(path);
+      sources.set(id, back.source.copied ? copies.source(id) : back.source);
+      if (back.source.handle) await handles.put(id, back.source.handle);
+      if (!back.source.copied && copies.info(id)) copies.run(id, back.source);
+    } else await connect(id, { handle, files, keep });
     store.tagFolder(id, { add: tagIds(tags) });
     emit('library');
     jobs.scan(id).then((r) => { if (r?.unreadable) emit('unread', { folder: r.folder, n: r.unreadable }); }).catch((e) => { console.error('Scan failed:', e); emit('unread', { folder: folder(id).name, n: 0 }); });
@@ -183,7 +193,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     ...shared,
     ['GET', /^\/api\/library$/, async () => {
       await checkFolders();
-      return { folders: await nested(store.folders().filter((f) => f.kind === 'folder' || f.count)), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), fixed: fixedTags() };
+      return { folders: (await nested(store.folders().filter((f) => f.kind === 'folder' || f.count))).map((f) => ({ ...f, copy: copies.info(f.id) })), tags: store.tags(), manuals: store.manuals(), settings: store.publicSettings(), status: jobs.status(), fixed: fixedTags() };
     }],
     ['POST', /^\/api\/folders$/, ({ body }) => addFolder(body)],
     ['GET', /^\/api\/folders\/(\d+)\/handle$/, ({ id }) => sources.get(id)?.handle ?? null],
@@ -193,9 +203,14 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
       await connect(id, body);
       if (name && f.name === f.path) store.run('UPDATE folders SET name = ? WHERE id = ?', String(name).slice(0, 100), id);
     } return jobs.scan(id); }],
+    ['POST', /^\/api\/folders\/(\d+)\/copy$/, async ({ id, body }) => { // Turns the copy on or off. choose: the folder has to be chosen first.
+      const s = sources.get(folder(id).id);
+      if (body.on) { if (!s || s.copied || s.handle) return { choose: true }; copies.run(id, s); } else { await copies.drop(id); if (s?.copied) { sources.delete(id); store.offline.add(id); } }
+      emit('library');
+    }],
     ['POST', /^\/api\/folders\/(\d+)\/rescan$/, ({ id }) => jobs.scan(id)],
     ['POST', /^\/api\/rescan$/, async () => (await Promise.all(store.all('SELECT id FROM folders').map((f) => jobs.scan(f.id)))).filter(Boolean)],
-    ['DELETE', /^\/api\/folders\/(\d+)$/, async ({ id }) => { const f = folder(id), s = sources.get(id); shared.find(([m, re]) => m === 'DELETE' && re.test('/api/folders/1'))[2]({ id }); if (s) removed.set(f.path, s); sources.delete(id); await handles.delete(id); }],
+    ['DELETE', /^\/api\/folders\/(\d+)$/, async ({ id }) => { const f = folder(id), s = sources.get(id); shared.find(([m, re]) => m === 'DELETE' && re.test('/api/folders/1'))[2]({ id }); if (s) removed.set(f.path, { id, source: s }); setTimeout(() => copies.clean(), 15e3).unref?.(); sources.delete(id); await handles.delete(id); }],
     ['POST', /^\/api\/inbox$/, async ({ body }) => { const r = await keepCopy(body.file); emit('library'); jobs.kick(); return r; }],
     ['GET', /^\/api\/manuals\/(\d+)\/file$/, ({ id }) => open(manualId(id))],
     ['GET', /^\/api\/manuals\/(\d+)\/thumb$/, ({ id }) => {
@@ -232,7 +247,8 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
   const defaultId = store.get('SELECT id FROM folders WHERE kind = \'default\'').id;
   if (defaults) sources.set(defaultId, defaultSource(defaults.entries));
   if (inbox) sources.set(store.get('SELECT id FROM folders WHERE kind = \'inbox\'').id, handleSource(inbox));
-  for (const { id } of store.all('SELECT id FROM folders WHERE kind = \'folder\'')) { const h = await handles.get(id); if (h) sources.set(id, handleSource(h)); }
+  for (const { id } of store.all('SELECT id FROM folders WHERE kind = \'folder\'')) { const h = await handles.get(id); if (copies.info(id)?.done) sources.set(id, copies.source(id)); else if (h) sources.set(id, handleSource(h)); }
+  await copies.clean(true);
   await checkFolders();
   // Wait for the public PDFs, so that the first thing shown is complete.
   if (defaults) await scanFolder(store, folder(defaultId), { io: ioFor(folder(defaultId)) }).then(() => store.run('DELETE FROM locations WHERE folder_id = ? AND present = 0', defaultId));

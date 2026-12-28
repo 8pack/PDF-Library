@@ -7,6 +7,7 @@
   import FirstRun from './components/FirstRun.svelte';
   import FolderInput from './components/FolderInput.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import CopyDialog from './components/CopyDialog.svelte';
   import DefaultDialog from './components/DefaultDialog.svelte';
 
   let dragging = $state(false), folderPath = $state(''), busy = $state(false);
@@ -21,7 +22,9 @@
   function drop(e) { if (!hasFiles(e)) return; e.preventDefault(); dragging = false; if (web) dropWeb(e.dataTransfer); else app.drop(e.dataTransfer.files); }
   async function dropWeb(data) { // A dropped folder can be added as it is. Loose files are copied into the browser.
     const files = [...data.files], folders = await web.droppedFolders(data.items);
-    for (const f of folders) if (f.handle || f.files.length) await app.addFolder(f); else app.say(`No PDFs were found in “${f.name}” or its subfolders.`);
+    for (const f of folders) if (f.handle) await app.addFolder(f); else if (!f.files.length) app.say(`No PDFs were found in “${f.name}” or its subfolders.`);
+    const dropped = folders.filter((f) => f.files?.length);
+    if (dropped.length) app.offer = { dropped };
     if (!folders.length || files.some((f) => /\.pdf$/i.test(f.name))) app.drop(files);
   }
   async function addSource(e) { e.preventDefault(); busy = true; if (await (web ? app.chooseFolder() : app.addFolder(folderPath))) { app.dropped = null; folderPath = ''; } busy = false; }
@@ -35,7 +38,8 @@
 {#snippet keep()}<button type="button" onclick={() => (app.dropped = null)}>Keep just the PDF</button>{/snippet}
 {#if app.waiting}<div class="notice"><h1>Open in another tab</h1><p class="muted">Personal PDF Library can be open in one tab at a time. Close the other one and it opens here.</p></div>
 {:else if app.failed}<div class="notice"><h1>Your library can’t open here</h1><p class="muted">This browser doesn’t allow the site to keep data, which can happen in a private window. Try a normal window in Chrome or Edge.</p></div>{/if}
-{#if app.cut.length && app.route.page !== 'settings'}<div class="cut" role="status">{#if web.remembers}<span>The browser needs your permission to read {app.cut.length === 1 ? `“${app.cut[0].name}”` : plural(app.cut.length, 'folder')} again.</span><button onclick={() => app.reconnect()}>Reconnect</button>{:else}<span>This browser can’t remember folders. Choose “{app.cut[0].name}” again to open its PDFs{app.cut.length > 1 ? ` (${app.cut.length} folders left)` : ''}.</span><button onclick={() => app.reconnect()}>Choose folder…</button>{/if}</div>{/if}
+{#if app.cut.length && app.route.page !== 'settings'}<div class="cut" role="status">{#if web.remembers}<span>The browser needs your permission to read {app.cut.length === 1 ? `“${app.cut[0].name}”` : plural(app.cut.length, 'folder')} again.</span><button onclick={() => app.reconnect()}>Reconnect</button>{:else}<span>{app.cut[0].copy ? 'The copy wasn’t finished' : 'This browser can’t remember folders'}. Choose “{app.cut[0].name}” again to open its PDFs{app.cut.length > 1 ? ` (${app.cut.length} folders left)` : ''}.</span><button onclick={() => app.reconnect()}>Choose folder…</button>{/if}</div>
+{:else if app.copying && app.route.page === 'library'}<div class="cut" role="status"><span>Copying “{app.copying.name}” into this browser: {app.copying.done} of {app.copying.total}. Keep this page open.</span></div>{/if}
 {#if app.locked}<Lock />
 {:else if app.ready}
   {#if app.route.page === 'settings'}<Settings section={app.route.section} />
@@ -59,6 +63,7 @@
 {/if}
 {#if app.asking && app.pub}<DefaultDialog />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
+{#if app.offer}<CopyDialog />{/if}
 {#if app.toast}
   <div class="toast rise" role="status"><span>{app.toast.msg}</span>{#if app.toast.undo}<button onclick={undo}>Undo</button>{/if}<button onclick={() => (app.toast = null)} aria-label="Dismiss">×</button></div>
 {/if}

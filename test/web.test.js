@@ -37,10 +37,12 @@ const pdf = (text) => '%PDF-' + text;
 /** Pretends to be the page: each file is one page holding its own text. */
 const reader = async (op, { file, page, from }) => { const text = await file.text(); if (op === 'thumb') { if (text.includes('needs a password')) throw new Error('password'); return { pages: 1, page: 1, data: new Uint8Array([1, 2, 3]) }; } return op === 'text' ? { rows: [{ page: from, text }] } : { text: `scan ${page}` }; };
 
-async function site(t, { db = new DatabaseSync(':memory:'), handles = new Map(), inbox = new Dir('Inbox'), defaults = null, ask = reader } = {}) {
-  const events = [], b = await createBackend({ db, inbox, defaults, ask, emit: (e, d) => events.push([e, d]), handles: { get: async (id) => handles.get(id), put: async (id, h) => handles.set(id, h), delete: async (id) => handles.delete(id) } });
+async function site(t, { db = new DatabaseSync(':memory:'), handles = new Map(), inbox = new Dir('Inbox'), defaults = null, ask = reader, disk = new Map(), room = 1e9 } = {}) {
+  const copyFiles = { write: async (n, f) => { const b = await f.arrayBuffer(); disk.set(n, new File([b], n, { lastModified: 5 })); }, read: async (n) => disk.get(n) ?? (() => { throw new Error('gone'); })(), remove: async (n) => { disk.delete(n); }, list: async () => [...disk.keys()], free: async () => room };
+  const events = [], b = await createBackend({ db, inbox, defaults, ask, copyFiles, emit: (e, d) => events.push([e, d]), handles: { get: async (id) => handles.get(id), put: async (id, h) => handles.set(id, h), delete: async (id) => handles.delete(id) } });
   t.after(() => clearTimeout(b.jobs.teller));
-  const x = { ...b, events, handles, inbox, db };
+  const x = { ...b, events, handles, inbox, db, disk };
+  x.copied = (n = 1) => until(() => events.filter(([e]) => e === 'copied').length >= n, 5000, 'the copy');
   x.api = (m, p, body) => b.handle(m, p, body);
   x.lib = () => x.api('GET', '/library');
   x.find = async (name) => (await x.lib()).manuals.find((m) => m.name === name);
@@ -218,4 +220,32 @@ test('website: a folder Safari can’t ask for again is replaced by choosing it,
   dir.denied = true; assert.equal((await b.find('A')).state, 'offline');
   await b.api('POST', `/folders/${id}/connect`, { name: 'Docs', files: [{ path: 'A.pdf', file: new File([pdf('A')], 'A.pdf', { lastModified: 1000 }) }] }); await b.idle();
   const now = await b.find('A'); assert.deepEqual([now.id, now.state, now.notes, b.handles.size, (await b.lib()).folders.filter((f) => f.kind === 'folder').length], [m.id, 'ok', 'mine', 0, 1]);
+});
+
+test('website: a folder can be kept as a copy, updated, turned off and removed', async (t) => {
+  const list = (o) => Object.entries(o).map(([path, [text, lastModified = 1000]]) => ({ path, file: new File([pdf(text)], path.split('/').at(-1), { lastModified }) }));
+  const a = await site(t), next = () => site(t, { db: a.db, disk: a.disk }), docs = (b) => b.lib().then((l) => l.folders.find((f) => f.name === 'Docs')), text = async (b, name) => (await b.api('GET', `/manuals/${(await b.find(name)).id}/file`)).file.text();
+  const id = await a.add({ name: 'Docs', files: list({ 'A.pdf': ['one'], 'Car/B.pdf': ['two'] }), keep: true }); await a.copied();
+  assert.deepEqual((await docs(a)).copy, { done: true, bytes: 16 }); assert.equal(a.disk.size, 2); const m = await a.find('A'); await a.api('PATCH', '/manuals/' + m.id, { notes: 'mine' });
+  // The next visit opens it without asking, and a rescan changes nothing.
+  a.disk.set('stray', new File(['x'], 'stray')); const b = await next(); assert.deepEqual([(await docs(b)).offline, (await b.find('A')).notes, await text(b, 'A'), b.disk.has('stray')], [false, 'mine', '%PDF-one', false]);
+  const r = await b.api('POST', `/folders/${id}/rescan`); assert.deepEqual([r.found, r.added, r.updated, r.missing], [2, 0, 0, 0]);
+  // Adding it once more brings the same folder up to date, and only copies what changed.
+  const kept = [...b.disk.keys()]; assert.equal(await b.add({ name: 'Docs', files: list({ 'A.pdf': ['one'], 'C.pdf': ['three'] }) }), id); await b.copied();
+  assert.equal(b.disk.size, 2); assert.equal([...b.disk.keys()].filter((k) => kept.includes(k)).length, 1);
+  const c = await next(); assert.deepEqual([await text(c, 'C'), (await c.find('B')).state], ['%PDF-three', 'missing']);
+  // Removing it can be undone. After that it is gone for good.
+  const f = await docs(c); await c.api('DELETE', '/folders/' + id); const back = await c.add({ path: f.path, name: f.name, tags: [] }); assert.equal(await text(c, 'A'), '%PDF-one'); assert.equal((await docs(c)).copy.done, true);
+  assert.deepEqual(await c.api('POST', `/folders/${back}/copy`, { on: true }), { choose: true }); await c.api('POST', `/folders/${back}/copy`, { on: false });
+  assert.deepEqual([c.disk.size, (await docs(c)).copy, (await docs(c)).offline, (await c.find('A')).notes], [0, null, true, 'mine']);
+});
+test('website: copies: not wanted, no room, cut off, and files that can’t be read', async (t) => {
+  const one = (path, file = new File([pdf(path)], path, { lastModified: 1000 })) => ({ path, file }), docs = (b) => b.lib().then((l) => l.folders.find((f) => f.name === 'Docs'));
+  const no = await site(t); await no.add({ name: 'Docs', files: [one('A.pdf')], keep: false }); assert.deepEqual([no.disk.size, (await docs(no)).copy], [0, null]);
+  await no.api('POST', `/folders/${(await docs(no)).id}/copy`, { on: true }); await no.copied(); assert.equal(no.disk.size, 1, 'can be turned on later');
+  const full = await site(t, { room: 3 }); await full.add({ name: 'Docs', files: [one('A.pdf')], keep: true }); await full.copied();
+  assert.deepEqual([full.events.find(([e]) => e === 'copied')[1], full.disk.size, (await docs(full)).copy, (await docs(full)).offline], [{ name: 'Docs', full: true, had: false }, 0, null, false]);
+  const bad = new File(['x'], 'Cloud.pdf'); bad.arrayBuffer = async () => { throw new Error('not downloaded'); };
+  const some = await site(t); await some.add({ name: 'Docs', files: [one('A.pdf'), one('Cloud.pdf', bad)], keep: true }); await some.copied(); assert.deepEqual(some.events.find(([e]) => e === 'copied')[1], { name: 'Docs', n: 1, failed: 1 });
+  some.db.exec('UPDATE copies SET done = 0'); const cut = await site(t, { db: some.db, disk: some.disk }); assert.equal((await docs(cut)).offline, true, 'a copy that was cut off is chosen again'); assert.equal(cut.disk.size, 1, 'and carries on from there');
 });

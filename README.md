@@ -36,7 +36,7 @@ The same project also builds a website that anyone can open. It reads PDFs from 
 
 **The Default folder** is shown to every visitor. Add PDFs to it from the PC app (choose one, then *Add to Default…*, or Settings → Folders → *Add PDFs…*), then press **Commit to website**. It commits only the PDFs in `default` and their tags and product info (`default/tags.json`), pushes them to GitHub and Vercel updates the site. Those tags are read-only on the website, and visitors can add their own beside them. The button needs this folder to be on the `main` branch. A PDF stays in the project's history on GitHub even after you delete it, so only add what may be public for good.
 
-Chrome and Edge on a computer remember your folders, though they may ask for permission again. Other browsers ask you to choose the folder on each visit.
+Chrome and Edge on a computer remember your folders, though they may ask for permission again. Safari and Firefox can’t, so they offer to keep a copy of the folder’s PDFs in the browser’s own storage. Without the copy, you choose the folder on each visit.
 
 ## Shortcuts
 
