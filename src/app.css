@@ -51,6 +51,7 @@ summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--grip) transparent; } }
 mark { background: var(--star); color: #1a1a1a; border-radius: 2px; }
 ::highlight(find) { background: #ffd400; color: #000; }
+@media (max-width: 640px) and (pointer: coarse) { input, select, textarea { font-size: 16px; } } /* Smaller makes an iPhone zoom in on the field. */
 [data-shape=square] #app * { border-radius: 2px !important; }
 [data-shape=square] .card { box-shadow: 3px 3px 0 var(--text) !important; } [data-shape=square] .card:hover { box-shadow: 6px 6px 0 var(--accent) !important; }
 [data-shape=pill] :is(button:not(.big), input, select) { border-radius: 999px; }

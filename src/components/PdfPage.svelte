@@ -1,9 +1,10 @@
 <script>
   // Draws one page, and nothing else. Leaving the page cancels whatever is still being drawn.
   import { tick } from 'svelte';
-  import { edges, fitScale, linkBox, nextStop } from '../lib/page.js';
+  import { edges, fitScale, linkBox, nextStop, swipe } from '../lib/page.js';
+  import { small } from '../lib/screen.js';
   import { pageOf, pdfjs } from '../lib/pdf.js';
-  let { pdf, page, zoom = 'fit', angle = 0, find = '', onpage, onscale, onedges } = $props();
+  let { pdf, page, zoom = 'fit', angle = 0, find = '', onpage, onzoom, onscale, onedges } = $props();
   let box, sheet = $state(), canvas = $state(), layer = $state(), width = $state(0), full = $state(0), links = $state.raw([]), size = $state.raw({ w: 0, h: 0 }), error = $state(''), drawn = $state(0);
 
   $effect(() => {
@@ -14,7 +15,7 @@
       try {
         const p = await pdf.getPage(n);
         if (old) return;
-        const rotation = (p.rotate + a) % 360, one = p.getViewport({ scale: 1, rotation }), scale = fitScale(z, one, { width: w, height: h, bar: box.offsetWidth - w }), vp = p.getViewport({ scale, rotation });
+        const rotation = (p.rotate + a) % 360, one = p.getViewport({ scale: 1, rotation }), scale = fitScale(z, one, { width: w, height: h, bar: box.offsetWidth - w, pad: small.current ? 16 : 32 }), vp = p.getViewport({ scale, rotation });
         onscale?.(scale);
         // Sharp on high-resolution screens, but never more pixels than a browser can hold.
         const dpr = Math.min(window.devicePixelRatio || 1, Math.sqrt(16e6 / (vp.width * vp.height)));
@@ -25,8 +26,10 @@
         await task.promise;
         if (old) return;
         canvas.width = next.width; canvas.height = next.height; canvas.getContext('2d').drawImage(next, 0, 0); next.width = 0;
-        size = { w: vp.width, h: vp.height }; error = ''; links = []; shown = true;
+        size = { w: vp.width, h: vp.height }; error = ''; links = []; shown = true; drawnAt = scale;
         layer.replaceChildren(); layer.style.setProperty('--total-scale-factor', scale);
+        if (pinched) await settle(scale);
+        if (old) return;
         if (land) { const end = land === 'bottom'; land = null; await tick(); if (old) return; if (end) box.scrollTop = box.scrollHeight; } // The new page may be taller than the last one.
         text = new pdfjs.TextLayer({ textContentSource: p.streamTextContent(), container: layer, viewport: vp });
         await text.render();
@@ -34,7 +37,7 @@
         drawn++;
         const notes = (await p.getAnnotations()).filter((a) => a.subtype === 'Link' && (a.url || a.dest));
         if (!old) links = notes.map((a) => { return { url: a.url, dest: a.dest, ...linkBox(vp, a.rect) }; });
-      } catch (e) { if (!old && e.name !== 'RenderingCancelledException' && e.name !== 'AbortException') { console.error(`Page ${n}:`, e); if (!shown) error = 'This page couldn’t be drawn.'; } } // Once the picture is up, only its text or links can be missing.
+      } catch (e) { if (!old && e.name !== 'RenderingCancelledException' && e.name !== 'AbortException') { console.error(`Page ${n}:`, e); if (!shown) { error = 'This page couldn’t be drawn.'; unpinch(); } } } // Once the picture is up, only its text or links can be missing.
     }, 30);
     return () => { old = true; clearTimeout(t); task?.cancel(); text?.cancel(); };
   });
@@ -58,6 +61,44 @@
   });
   async function follow(e, l) { if (l.url) return; e.preventDefault(); const n = await pageOf(pdf, l.dest); if (n) onpage?.(n); }
 
+  // Two fingers stretch the page as it is, and it is drawn again at its new size once they let go. One finger swept sideways turns the page.
+  let pinch = null, pinched = null, touch = null, drawnAt = 1;
+  const middle = (t) => ({ x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2, d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) });
+  function unpinch() { pinched = null; sheet.style.transform = sheet.style.transformOrigin = ''; }
+  function down(e) {
+    if (e.touches.length === 2 && size.w) {
+      const m = middle(e.touches), r = sheet.getBoundingClientRect();
+      touch = null; goal = null; pinched = null; pinch = { ...m, k: 1, at: m, px: m.x - r.left, py: m.y - r.top };
+    } else if (e.touches.length === 1) { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY, time: e.timeStamp, left: box.scrollLeft <= 2, right: box.scrollLeft + box.clientWidth >= box.scrollWidth - 2 }; } else touch = null;
+  }
+  function moved(e) {
+    if (!pinch || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    const m = middle(e.touches);
+    pinch.k = Math.min(5, Math.max(0.25, drawnAt * m.d / pinch.d)) / drawnAt; pinch.at = m;
+    sheet.style.transformOrigin = `${pinch.px}px ${pinch.py}px`; sheet.style.transform = `translate(${m.x - pinch.x}px, ${m.y - pinch.y}px) scale(${pinch.k})`;
+  }
+  function up(e) {
+    if (pinch) {
+      const p = pinch; pinch = null; touch = null;
+      if (Math.abs(p.k - 1) < 0.02) return unpinch();
+      pinched = { ...p, from: drawnAt }; onzoom?.(drawnAt * p.k);
+    } else if (touch && !e.touches.length && e.type === 'touchend') {
+      const t = e.changedTouches[0], d = swipe({ ...touch, dx: t.clientX - touch.x, dy: t.clientY - touch.y, ms: e.timeStamp - touch.time, width: innerWidth });
+      touch = null;
+      if (d && getSelection().isCollapsed) onpage?.(page + d);
+    }
+  }
+  /** Keeps what was between the fingers where they left it. */
+  async function settle(scale) {
+    const { px, py, at, from } = pinched, k = scale / from;
+    await tick(); unpinch();
+    const r = sheet.getBoundingClientRect();
+    box.scrollLeft += r.left + px * k - at.x; box.scrollTop += r.top + py * k - at.y;
+  }
+  /** Touches have to be listened to this way to be able to hold back the browser's own zoom. */
+  function fingers(el) { el.addEventListener('touchmove', moved, { passive: false }); return { destroy: () => el.removeEventListener('touchmove', moved) }; }
+
   // Scrolling past the end of a page turns it, after a small extra push.
   let push = 0, goal = null, land = null;
   function wheel(e) {
@@ -79,7 +120,7 @@
   const tell = () => onedges?.(edges(box));
   $effect(() => { void size; void width; void full; tell(); });
 </script>
-<div class="scroll" bind:this={box} bind:clientWidth={width} bind:offsetHeight={full} onwheel={wheel} onscroll={tell} onscrollend={() => (goal = null)}>
+<div class={['scroll', { phone: small.current }]} bind:this={box} use:fingers ontouchstart={down} ontouchend={up} ontouchcancel={up} bind:clientWidth={width} bind:offsetHeight={full} onwheel={wheel} onscroll={tell} onscrollend={() => (goal = null)}>
   {#if error}<p>{error}</p>{/if}
   <div class="sheet" bind:this={sheet} style="width:{size.w}px;height:{size.h}px">
     <canvas bind:this={canvas} style="width:{size.w}px;height:{size.h}px"></canvas>
@@ -88,7 +129,7 @@
   </div>
 </div>
 <style>
-  .scroll { flex: 1; min-width: 0; height: 100%; overflow: auto; padding: 16px; background: var(--thumb); scrollbar-gutter: stable; }
+  .scroll { flex: 1; min-width: 0; height: 100%; overflow: auto; padding: 16px; background: var(--thumb); scrollbar-gutter: stable; touch-action: pan-x pan-y; } .phone { padding: 8px; }
   .sheet { position: relative; margin: 0 auto; background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.35); } canvas { display: block; }
   a { position: absolute; z-index: 2; } a:hover { background: rgba(80,130,255,.18); }
   .textLayer { --scale-round-x: 1px; --scale-round-y: 1px; position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; forced-color-adjust: none; text-size-adjust: none; color-scheme: only light;

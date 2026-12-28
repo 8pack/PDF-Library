@@ -10,7 +10,7 @@
   import TagEditor from './TagEditor.svelte';
   import Jobs from './Jobs.svelte';
   let { section } = $props();
-  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', web ? 'Backup' : 'Performance and backup'], ['phone', 'Phone and other PCs'], ['app', 'Install app']].filter(([k]) => (web ? k !== 'phone' : !viewing || k === 'look'));
+  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', web ? 'Backup' : 'Performance and backup'], ['phone', 'Phones and other PCs'], ['app', 'Install app']].filter(([k]) => (web ? k !== 'phone' : !viewing || k === 'look'));
   const s = $derived(app.settings);
   let path = $state(''), busy = $state(false), adding = $state(null), programs = $state.raw(null), game = $state(''), pin = $state(''), file = $state(), more = $state(), publish = $state(null), quit = $state(false);
 
@@ -84,17 +84,14 @@
       {:else}<h2 style="margin-top:16px">Helper</h2>
       {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div class="row"><button disabled={app.restarting} onclick={() => app.restart()}>{app.restarting ? 'Restarting…' : 'Restart the helper'}</button><button disabled={app.restarting} onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}{/if}
     {:else if section === 'phone'}
-      <h1>Phone and other PCs</h1>
-      <span>Read your manuals on your phone or another PC in your home. They can look, search and read, but change nothing. The same PIN opens both.</span>
+      <h1>Phones and other PCs</h1>
+      <span>Read your manuals on your phone or another PC in your home. They can look, search and read, but change nothing.</span>
       <form class="row" onsubmit={(e) => { e.preventDefault(); access({}); }}><label>PIN <input type="password" inputmode="numeric" autocomplete="off" pattern="\d{'{6}'}" maxlength="6" placeholder={s.phonePinSet ? '•••••• (set)' : '6 digits'} bind:value={pin} style="width:130px"></label>{#if s.phonePinSet}<button disabled={!/^\d{6}$/.test(pin)}>Change PIN</button>{/if}</form>
-      <label><input type="checkbox" checked={s.phoneEnabled} disabled={!s.phoneEnabled && noPin} onchange={(e) => access({ phoneEnabled: e.target.checked })}> Allow my phone on home Wi-Fi</label>
-      {#if app.phone.on}<div class="panel col"><span>On your phone, open:</span>{#each app.phone.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}</div>{/if}
+      <label><input type="checkbox" checked={s.phoneEnabled} disabled={!s.phoneEnabled && noPin} onchange={(e) => access({ phoneEnabled: e.target.checked })}> Allow other devices on my home network</label>
+      {#if app.phone.on}<div class="panel col"><span>On your phone or other PC, open:</span>{#each app.phone.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}</div>
+      <span class="muted">The first time, Windows may ask about network access for Node.js. Allow it on private networks only.</span>{/if}
       {#if app.phone.error}<span class="warn">{app.phone.error}</span>{/if}
-      <label><input type="checkbox" checked={s.pcEnabled} disabled={!s.pcEnabled && noPin} onchange={(e) => access({ pcEnabled: e.target.checked })}> Allow other PCs on my home network</label>
-      {#if app.pcs.on}<div class="panel col"><span>On the other PC, open:</span>{#each app.pcs.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}</div>{/if}
-      {#if app.pcs.error}<span class="warn">{app.pcs.error}</span>{/if}
-      {#if app.phone.on || app.pcs.on}<span class="muted">The first time, Windows may ask about network access for Node.js. Allow it on private networks only.</span>{/if}
-      <span class="muted">Home network traffic to these pages isn’t encrypted, so someone else on your network could read it, including the PIN. Use a PIN you don’t use elsewhere, and never forward these ports to the internet.</span>
+      <span class="muted">Home network traffic to this page isn’t encrypted, so someone else on your network could read it, including the PIN. Use a PIN you don’t use elsewhere, and never forward this port to the internet.</span>
     {:else}
       <h1>Install app</h1><span>Add Personal PDF Library to your desktop and taskbar. It opens in its own window and is still a web page (a Progressive Web App).</span>
       {#if install.done}<strong>Installed ✓</strong>{:else if install.prompt}<div><button class="primary" onclick={ask}>Install app</button></div>{:else}<span>In Chrome or Edge, use the install icon at the right end of the address bar.</span>{/if}
@@ -107,5 +104,5 @@
   main { flex: 1; min-width: 0; overflow: auto; } main > :global(*) { max-width: 860px; } main { padding: 32px 24px; display: flex; flex-direction: column; gap: 16px; } main > :global(*) { flex-shrink: 0; }
   .preview { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; } .star { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ctl); color: var(--star); } .note { padding: 10px 14px; background: var(--card); border: 1px solid var(--ctlline); border-radius: 8px; }
   .button { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px; color: var(--text); background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 6px; }
-  @media (max-width: 640px) { .wrap { flex-direction: column; } nav { flex: none; } }
+  @media (max-width: 640px) { .wrap { flex-direction: column; } nav { flex: none; flex-flow: row wrap; align-items: center; padding: 10px 12px; } nav > strong { flex: 0 1 calc(100% - 100px); text-align: right; } nav > div { width: 100%; } main { padding: 20px 12px; } }
 </style>

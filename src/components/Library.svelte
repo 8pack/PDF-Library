@@ -18,13 +18,14 @@
   import Star from './Star.svelte';
   import Thumb from './Thumb.svelte';
   import TagIcon from './TagIcon.svelte';
+  import { narrow, small } from '../lib/screen.js';
 
-  const narrow = window.innerWidth < 900; // On a small window the side panels start closed and lie on top.
-  let leftNarrow = $state(false), rightNarrow = $state(false), main, box, menu = $state(null), inside = $state.raw([]), searching = $state(false);
-  const left = $derived(narrow ? leftNarrow : app.settings.leftOpen), right = $derived(narrow ? rightNarrow : app.settings.rightOpen);
-  const flipLeft = () => (narrow ? (leftNarrow = !leftNarrow) : app.set({ leftOpen: !left })), flipRight = () => (narrow ? (rightNarrow = !rightNarrow) : app.set({ rightOpen: !right }));
+  let leftNarrow = $state(false), rightNarrow = $state(narrow.current && app.peek), options = $state(false), main, box, menu = $state(null), inside = $state.raw([]), searching = $state(false);
+  app.peek = false; // Set when the viewer sends someone here to see a PDF's details.
+  const left = $derived(narrow.current ? leftNarrow : app.settings.leftOpen), right = $derived(narrow.current ? rightNarrow : app.settings.rightOpen);
+  const flipLeft = () => (narrow.current ? ((leftNarrow = !leftNarrow), (rightNarrow = false)) : app.set({ leftOpen: !left })), flipRight = () => (narrow.current ? ((rightNarrow = !rightNarrow), (leftNarrow = false)) : app.set({ rightOpen: !right }));
 
-  const view = $derived(VIEWS.find((v) => v.key === app.settings.view) ?? VIEWS[5]);
+  const view = $derived(VIEWS.find((v) => v.key === app.view) ?? VIEWS[5]);
   const passes = (m, tags) => app.shows(m, app.nav) && app.tagFilter.every((t) => tags.some((x) => x.id === t));
   const items = $derived.by(() => {
     const match = matcher(app.q), out = [];
@@ -66,6 +67,7 @@
     const t = setTimeout(async () => { try { const r = await api('GET', '/search?q=' + encodeURIComponent(q)); if (!old) inside = r; } catch { if (!old) inside = []; } if (!old) searching = false; }, 220);
     return () => { old = true; clearTimeout(t); };
   });
+  $effect(() => { void app.nav; leftNarrow = false; }); // On a phone, choosing a folder goes straight to its PDFs.
   $effect(() => { if (app.nav !== 'all' && Number.isInteger(app.nav) && !app.folders.some((f) => f.id === app.nav)) app.nav = 'all'; });
   $effect(() => { if (app.choice.hideDefault && app.nav === app.defaultId) app.nav = 'all'; });
   $effect(() => { const live = app.tagFilter.filter((t) => app.tagById.has(t)); if (live.length !== app.tagFilter.length) app.tagFilter = live; });
@@ -75,6 +77,7 @@
   let timer, long = false;
   function pick(e, id) {
     if (long) { long = false; return; }
+    if (small.current && !app.multi && !e.shiftKey && e.pointerType !== 'mouse') { app.picked = new Set([id]); app.sel = app.anchor = id; return open(app.byId.get(id)); } // A tap opens it. Its details are in the viewer's menu.
     if (viewing) { app.picked = new Set([id]); app.sel = app.anchor = id; return; } // Choosing several is only for changing them.
     const ctrl = e.ctrlKey || e.metaKey || app.multi;
     if (e.shiftKey) {
@@ -159,11 +162,18 @@
     {#if !shut}<div class="fold" transition:fold><div class="in">{#if g.items.length}{@render body(g)}{/if}{@render tree(g.subs, body)}</div></div>{/if}</div>{/if}{/each}{/snippet}
 {#snippet chips(m, max = Infinity)}{#each m.all.slice(0, max) as t (t.id)}<button class="chip mini" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} title="Filter by {t.name}" onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} size={12} /><span class="cut">{t.name}</span></button>{/each}{#if m.all.length > max}<button class="more" title={m.all.slice(max).map((t) => t.name).join(', ')} aria-label="{m.all.length - max} more tags" onclick={(e) => pick(e, m.id)}>+{m.all.length - max}</button>{/if}{/snippet}
 
-<div class={['app', { narrow }]}>
+{#snippet counted()}<span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>{/snippet}
+{#snippet selecting()}{#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}{/snippet}
+{#snippet sorting()}<label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
+      <label><input type="checkbox" checked={app.settings.group} onchange={(e) => group(e, 'group')}> Group by device</label>
+      <label><input type="checkbox" checked={app.settings.folders} onchange={(e) => group(e, 'folders')}> Group by folder</label>
+      <label><input type="checkbox" checked={app.settings.brands} onchange={(e) => group(e, 'brands')}> Group by brand</label>{/snippet}
+
+<div class={['app', { narrow: narrow.current, phone: small.current }]}>
   <div class={['side', { open: left }]} style="--w:260px;justify-content:flex-end"><Sidebar onfolder={folderMenu} /></div>
   <main bind:this={main}>
     <div class="top"><button class="toggle" onclick={flipLeft} aria-label="Folders and tags" aria-expanded={left}>{@render bars(left, 1)}</button>
-      <input type="search" bind:this={box} bind:value={app.q} aria-label="Search manuals" placeholder="Search names, tags, notes and inside manuals…  ( / )">
+      <input type="search" bind:this={box} bind:value={app.q} aria-label="Search manuals" placeholder={small.current ? 'Search…' : 'Search names, tags, notes and inside manuals…  ( / )'}>
       <button class="toggle" onclick={flipRight} aria-label="Details" aria-expanded={right}>{@render bars(right, -1)}</button></div>
     {#if filtering}<div class="row">
       {#if app.nav !== 'all'}<button class="chip" onclick={() => (app.nav = 'all')}>{navLabel} ×</button>{/if}
@@ -171,13 +181,13 @@
       {#each app.tagFilter as t (t)}<button class="chip" onclick={() => app.toggleFilter(t)}>Tag: {app.tagById.get(t)?.name} ×</button>{/each}
     </div>{/if}
     {#if !web && !viewing && app.folders.find((f) => f.id === app.nav)?.kind === 'default'}<Publish />{/if}
-    <ViewSlider />
-    <div class="row" style="gap:12px"><span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>
-      <label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
-      <label><input type="checkbox" checked={app.settings.group} onchange={(e) => group(e, 'group')}> Group by device</label>
-      <label><input type="checkbox" checked={app.settings.folders} onchange={(e) => group(e, 'folders')}> Group by folder</label>
-      <label><input type="checkbox" checked={app.settings.brands} onchange={(e) => group(e, 'brands')}> Group by brand</label>
-      {#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}</div>
+    {#if small.current}
+      <div class="row">{@render counted()}{@render selecting()}<button onclick={() => (options = !options)} aria-expanded={options}>View</button></div>
+      {#if options}<div class="fold" transition:fold><div class="in"><div class="panel col"><ViewSlider /><div class="row" style="gap:12px">{@render sorting()}</div></div></div></div>{/if}
+    {:else}<ViewSlider />
+    <div class="row" style="gap:12px">{@render counted()}
+      {@render sorting()}
+      {@render selecting()}</div>{/if}
     {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><BulkDevice items={picked} /><DefaultButtons items={picked} />{/if}</div>{/if}
 
     {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : filtering ? 'No manuals found' : app.status?.busy && app.folders.some((f) => f.kind === 'folder') ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p><div class="row" style="justify-content:center">{#if !filtering && web}<button class="primary" onclick={() => app.chooseFolder()}>Choose folder…</button>{/if}{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}{#if inDefault}<button onclick={() => app.set({ withDefault: true })}>Include {plural(inDefault, 'PDF')} from Default</button>{/if}</div></div>{/if}
@@ -190,6 +200,7 @@
       {#each results as r (r.id + '-' + r.page)}<button class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = app.q.trim(); app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
     </section>{/if}
   </main>
+  {#if narrow.current && (left || right)}<button class="shade" aria-label="Close panel" onclick={() => (leftNarrow = rightNarrow = false)}></button>{/if}
   <div class={['side', { open: right }]} style="--w:290px">{#if viewing}<DetailsView {picked} />{:else}<Details {picked} {order} />{/if}</div>
 </div>
 
@@ -213,6 +224,8 @@
   main { flex: 1; min-width: 0; overflow: auto; padding: 0 20px 24px; display: flex; flex-direction: column; gap: 14px; }
   .side { display: flex; flex: 0 0 0px; min-width: 0; overflow: hidden; visibility: hidden; transition: flex-basis .25s ease, visibility .25s; } .side.open { flex-basis: var(--w); visibility: visible; }
   .narrow .side { position: absolute; z-index: 15; top: 64px; bottom: 0; left: 0; width: 0; transition: none; } .narrow .side:last-child { left: auto; right: 0; } .narrow .side.open { width: var(--w); box-shadow: 0 0 40px rgba(0,0,0,.5); }
+  .shade { position: absolute; inset: 64px 0 0; z-index: 14; min-height: 0; border: 0 !important; border-radius: 0; background: rgba(0,0,0,.45); cursor: default; } .phone main { padding: 0 12px 24px; } .phone .panel .row { gap: 12px 18px !important; }
+  .phone .cards .fold { margin: 0 -12px; padding: 0 12px; }
   .top { display: flex; gap: 10px; align-items: center; position: sticky; top: 0; z-index: 5; padding: 14px 0 6px; background: var(--page); } .top input { flex: 1; min-width: 0; min-height: 44px; }
   .toggle { position: relative; flex: none; width: 44px; height: 44px; padding: 0; }
   .bar { position: absolute; left: 12px; top: 20px; width: 18px; height: 2px; border-radius: 2px; background: currentColor; transition: transform .25s ease, opacity .25s ease; }

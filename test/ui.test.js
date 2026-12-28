@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { edges, fitScale, linkBox, nextStop } from '../src/lib/page.js';
+import { edges, fitScale, linkBox, nextStop, swipe } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
 import { about, fitting, shows } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
@@ -19,6 +19,12 @@ test('fit width and fit height fill the area', () => {
   near(fitScale('height', wide, box) * 400, 783); // Leaves room for the sideways scrollbar.
   near(fitScale('height', { width: 5, height: 5 }, box), 3); near(fitScale('height', tall, { ...box, height: 0 }), 0.1);
 });
+test('a sideways sweep turns the page only from the side it was at', () => {
+  const at = (o) => swipe({ x: 200, dx: 0, dy: 0, ms: 200, width: 390, left: true, right: true, ...o });
+  assert.deepEqual([at({ dx: -90 }), at({ dx: 90 }), at({ dx: -90, right: false }), at({ dx: 90, left: false })], [1, -1, 0, 0]);
+  assert.deepEqual([at({ dx: -30 }), at({ dx: -90, dy: 80 }), at({ dx: -90, ms: 1500 }), at({ dx: 90, x: 5 })].map(Math.abs), [0, 0, 0, 0], 'a tap, a scroll, a slow drag and the phone’s own back gesture');
+});
+
 test('links sit in the right place on the page, also when it is turned', async (t) => {
   const task = getDocument({ data: new Uint8Array(makePdf(['x'])), verbosity: 0 }); t.after(() => task.destroy());
   const p = await (await task.promise).getPage(1), [, , W, H] = p.view;

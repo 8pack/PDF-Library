@@ -1,14 +1,15 @@
 <script>
   import { app } from '../lib/state.svelte.js';
+  import { small } from '../lib/screen.js';
   import { VIEWS } from '../lib/views.js';
-  const at = $derived(VIEWS.findIndex((v) => v.key === app.settings.view));
-  const pick = (key) => { if (key !== app.settings.view) app.set({ view: key }); };
+  const at = $derived(VIEWS.findIndex((v) => v.key === app.view));
+  const pick = (key) => { if (key !== app.view) app.setView(key); };
 </script>
 <div role="group" aria-label="View size">
   {#each VIEWS as v, i (v.key)}
     <button class="big" aria-pressed={i === at} onclick={() => pick(v.key)} onpointerdown={(e) => e.target.releasePointerCapture?.(e.pointerId)} onpointerenter={(e) => { if (e.buttons === 1) pick(v.key); }}>
       <span class="line"><i class={{ on: i <= at, none: i === 0 }}></i><span class={['dot', { on: i <= at, now: i === at }]}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={v.d} /></svg></span><i class={{ on: i < at, none: i === VIEWS.length - 1 }}></i></span>
-      <span class="label">{v.label}</span>
+      <span class="label">{small.current ? v.short ?? v.label : v.label}</span>
     </button>
   {/each}
 </div>

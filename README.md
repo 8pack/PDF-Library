@@ -45,8 +45,8 @@ Chrome and Edge on a computer remember your folders, though they may ask for per
 ## Good to know
 
 - Scanned pages are read in English only.
-- Phones and other PCs on your home network can look but not change anything. Each is off until you set a PIN and switch it on in Settings → Phone and other PCs. That traffic isn't encrypted, so never forward the ports to the internet.
-- The helper uses port 4817, and 4818 for the phone. On this laptop open `http://127.0.0.1:4817`; other PCs use this laptop's network address with port 4817, and enter the PIN.
+- Phones and other PCs on your home network can look but not change anything. This is off until you set a PIN and switch it on in Settings → Phones and other PCs. That traffic isn't encrypted, so never forward the port to the internet.
+- On this laptop open `http://127.0.0.1:4817`. Phones and other PCs use this laptop's network address with port 4818, and enter the PIN. Port 4817 at that address leads there too.
 
 ## Frame-rate test
 

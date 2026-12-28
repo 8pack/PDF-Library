@@ -1,11 +1,14 @@
 import { PERSONAL } from './mode.js';
 import { shows } from './filter.js';
 import { applyLook } from './looks.js';
+import { small } from './screen.js';
 import { sameTag, saveTag } from './tags.js';
 
 /** True on another PC, which reaches the helper by its network address and may only look. The helper enforces this too. */
 export const viewing = PERSONAL && !['127.0.0.1', 'localhost'].includes(location.hostname);
-const MINE = 'ml-mine'; // Where another PC keeps its own theme, sorting and so on.
+const MINE = 'ml-mine'; // Where another device keeps its own theme, sorting and so on.
+const PHONE_VIEW = 'ml-phone-view';
+const phoneView = () => { try { return localStorage.getItem(PHONE_VIEW) ?? 'small'; } catch { return 'small'; } };
 const mine = () => { try { return JSON.parse(localStorage.getItem(MINE)) ?? {}; } catch { return {}; } };
 
 /** The website's library, which lives in this browser. Null when there is a helper. */
@@ -33,13 +36,13 @@ export const openAt = (id, page) => go(`#/view/${id}${page ? '/' + page : ''}`);
 class App {
   ready = $state(false); down = $state(false); restarting = $state(false); locked = $state(false);
   folders = $state.raw([]); tags = $state.raw([]); manuals = $state.raw([]);
-  settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({}); pcs = $state.raw({});
+  settings = $state.raw({}); status = $state.raw(null); phone = $state.raw({});
   route = $state.raw({ page: 'library' });
   waiting = $state(false); failed = $state(false); backupDue = $state(savedAt()); // Website only.
   offer = $state.raw(null); copying = $state.raw(null); // Website without remembered folders: { folder } or { dropped } for CopyDialog, and the copy being made.
   toast = $state.raw(null); dropped = $state.raw(null); asking = $state.raw(null); confirm = $state.raw(null); // confirm: { title, text, path, label, go } for ConfirmDialog. asking: PDFs about to go into Default or out of it.
   // Kept here so they are still in place after closing the viewer.
-  q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; multi = $state(false); scroll = 0;
+  q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; peek = false; multi = $state(false); scroll = 0;
 
   /** Website only: tags and product info that came with the Default PDFs. Read-only, and kept apart from the visitor's own. */
   fixed = $state.raw({ tags: [], manuals: {} });
@@ -78,7 +81,7 @@ class App {
 
   async load() {
     const l = await api('GET', '/library');
-    this.fixed = l.fixed ?? { tags: [], manuals: {} }; this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals.map((m) => this.dress(m)); this.status = l.status ?? null; this.phone = l.phone ?? {}; this.pcs = l.pcs ?? {};
+    this.fixed = l.fixed ?? { tags: [], manuals: {} }; this.folders = l.folders; this.tags = l.tags; this.manuals = l.manuals.map((m) => this.dress(m)); this.status = l.status ?? null; this.phone = l.phone ?? {};
     if (viewing) Object.assign(l.settings, mine());
     if (!this.saving) { this.settings = l.settings; applyLook(l.settings.theme, l.settings.border); }
     this.ready = true; this.down = false;
@@ -90,7 +93,7 @@ class App {
     this.refreshing = setTimeout(async () => { this.stale = false; try { await this.load(); } catch { this.down = true; } finally { this.refreshing = null; if (this.stale) this.refresh(); } }, 120);
   }
   patch(got) { const m = got && this.dress(got); if (m) this.manuals = this.manuals.map((x) => (x.id === m.id ? m : x)); }
-  /** Another PC gets no live updates, so it looks again every minute and whenever its window is shown. */
+  /** Another device gets no live updates, so it looks again every minute and whenever its window is shown. */
   watch() {
     let timer;
     const look = async () => {
@@ -201,12 +204,21 @@ class App {
     this.closed = s;
     try { localStorage.setItem(CLOSED, JSON.stringify([...s])); } catch {}
   }
+  /** A phone has little room, so it keeps a view of its own, apart from the one for a full-size window. */
+  phoneView = $state(phoneView());
+  ownView = $derived(small.current && (!!web || viewing));
+  view = $derived(this.ownView ? this.phoneView : this.settings.view);
+  setView(key) {
+    if (!this.ownView) return this.set({ view: key });
+    this.phoneView = key;
+    try { localStorage.setItem(PHONE_VIEW, key); } catch {}
+  }
   async set(patch) {
     this.settings = { ...this.settings, ...patch };
     if ('theme' in patch || 'border' in patch) applyLook(this.settings.theme, this.settings.border);
     if (viewing) { try { localStorage.setItem(MINE, JSON.stringify({ ...mine(), ...patch })); } catch {} return true; }
     this.saving = (this.saving ?? 0) + 1;
-    try { const r = await api('PATCH', '/settings', patch); this.phone = r.phone ?? {}; this.pcs = r.pcs ?? {}; if (this.saving === 1) this.settings = r.settings; return true; } catch (e) { this.say(e.message); this.refresh(); return false; } finally { this.saving--; }
+    try { const r = await api('PATCH', '/settings', patch); this.phone = r.phone ?? {}; if (this.saving === 1) this.settings = r.settings; return true; } catch (e) { this.say(e.message); this.refresh(); return false; } finally { this.saving--; }
   }
   update(id, patch) { return this.try(async () => this.patch(await api('PATCH', '/manuals/' + id, patch))); }
   favourite(ids, on) { this.manuals = this.manuals.map((m) => (ids.includes(m.id) ? { ...m, favourite: on } : m)); return this.try(() => api('POST', '/manuals/bulk', { ids, favourite: on })); }

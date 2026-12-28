@@ -1,6 +1,6 @@
-const PAD = 32, EDGE = 2; // The space around a page, and how close to an edge counts as being there.
-/** How large to draw a page. box: the area's width without its scrollbar, its full height, and the scrollbar's thickness. */
-export function fitScale(zoom, page, box) {
+const EDGE = 2; // how close to an edge counts as being there.
+/** How large to draw a page. box: the area's width without its scrollbar, its full height, the scrollbar's thickness, and the space around the page. */
+export function fitScale(zoom, page, { pad: PAD = 32, ...box }) {
   if (typeof zoom === 'number') return zoom;
   const hold = (s) => Math.min(3, Math.max(0.1, s));
   if (zoom === 'fit') return hold((box.width - PAD) / page.width);
@@ -14,6 +14,11 @@ export function nextStop(b, from, d) {
   const last = Math.max(0, b.scrollHeight - b.clientHeight);
   if (d > 0 ? from >= last - EDGE : from <= EDGE) return null;
   return Math.min(last, Math.max(0, from + d * b.clientHeight * 0.85));
+}
+/** What a finger's sweep asks for: 1 for the next page, -1 for the one before, 0 for neither. left and right: whether the page was already at that side. */
+export function swipe({ x, dx, dy, ms, width, left, right }) {
+  if (Math.abs(dx) < 50 || Math.abs(dx) < 2 * Math.abs(dy) || ms > 700 || x < 20 || x > width - 20) return 0; // The very edges belong to the phone's own back gesture.
+  return dx < 0 ? (right ? 1 : 0) : left ? -1 : 0;
 }
 /** Where a link sits on the drawn page. PDFs measure from the bottom left, and the page may be turned. */
 export function linkBox(viewport, [x1, y1, x2, y2]) {

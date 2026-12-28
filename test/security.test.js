@@ -35,51 +35,32 @@ test('refuses other websites, other names and files outside the folders', async 
   await assert.rejects(x.add(path.join(x.dir, 'data')), { status: 400 }); await assert.rejects(x.add('relative\\folder'), { status: 400 });
 });
 
-test('the phone page needs the PIN and can change nothing', async (t) => {
-  const x = await setup(t, { dist: path.join(import.meta.dirname, '..', 'src') });
-  x.put('A.pdf', makePdf(['Phone words that are long enough to index'])); await x.add();
-  const m = await x.find('A');
-  await assert.rejects(x.api('PATCH', '/settings', { phoneEnabled: true }), { status: 400 }); await assert.rejects(x.api('PATCH', '/settings', { phonePin: '12' }), { status: 400 });
-  assert.equal(x.h.phone.server, null, 'off by default');
-  await x.api('PATCH', '/settings', { phonePin: '493817', phoneEnabled: true });
-  assert.ok(!JSON.stringify(await x.lib()).includes('493817'));
-  const port = x.h.phone.server.address().port, host = '127.0.0.1:' + port, J = { host, 'content-type': 'application/json' };
-  for (const p of ['/api/library', '/api/search?q=phone', `/api/manuals/${m.id}/file`, `/api/manuals/${m.id}/thumb`]) assert.equal((await raw(port, 'GET', p, { host })).status, 401, p);
-  assert.equal((await raw(port, 'POST', '/api/login', J, '{"pin":"000000"}')).status, 401);
-  const ok = await raw(port, 'POST', '/api/login', J, '{"pin":"493817"}'), cookie = ok.headers['set-cookie'][0].split(';')[0];
-  assert.match(ok.headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
-  const lib = await raw(port, 'GET', '/api/library', { host, cookie });
-  assert.equal(JSON.parse(lib.body).manuals.length, 1); assert.ok(!lib.body.toString().includes(x.dir.split(path.sep).pop()), 'no file paths');
-  assert.equal((await raw(port, 'GET', `/api/manuals/${m.id}/file`, { host, cookie })).status, 200);
-  const before = JSON.stringify(await x.api('GET', '/backup').then(({ exportedAt, ...b }) => b));
-  for (const [me, p] of [['PATCH', '/api/manuals/' + m.id], ['POST', '/api/manuals/bulk'], ['DELETE', '/api/manuals/' + m.id], ['PATCH', '/api/settings'], ['POST', '/api/backup'], ['POST', '/api/inbox?name=a.pdf'], ['POST', '/api/quit'], ['POST', '/api/restart'], ['POST', '/api/pick-folder'], ['POST', '/api/reveal-folder']]) assert.equal((await raw(port, me, p, { ...J, cookie }, '{"favourite":true}')).status, 405, p);
-  assert.notEqual((await raw(port, 'GET', '/api/backup', { host, cookie })).status, 200);
-  assert.equal(JSON.stringify(await x.api('GET', '/backup').then(({ exportedAt, ...b }) => b)), before);
-  for (let i = 0; i < 5; i++) await raw(port, 'POST', '/api/login', J, '{"pin":"111111"}');
-  assert.equal((await raw(port, 'POST', '/api/login', J, '{"pin":"493817"}')).status, 429, 'locked after five wrong PINs');
-  await x.api('PATCH', '/settings', { phoneEnabled: false });
-  await assert.rejects(raw(port, 'GET', '/api/library', { host, cookie }));
+test('someone who had allowed only other PCs keeps their access', async (t) => {
+  const x = await setup(t);
+  await x.api('PATCH', '/settings', { phonePin: '493817' }); x.h.store.run("INSERT INTO settings (key, value) VALUES ('pcEnabled', 'true')");
+  await x.restart();
+  const l = await x.lib(); assert.ok(l.phone.on && l.settings.phoneEnabled && !l.settings.pcEnabled);
+  await x.api('PATCH', '/settings', { phoneEnabled: false }); await x.restart();
+  assert.ok(!(await x.lib()).phone.on, 'and can switch it off for good');
 });
 
-test('other PCs need the PIN, can change nothing, and are switched on by themselves', async (t) => {
+test('phones and other PCs need the PIN and can change nothing', async (t) => {
   const x = await setup(t, { dist: path.join(import.meta.dirname, '..', 'src') });
   x.put('A.pdf', makePdf(['Network words that are long enough to index'])); await x.add();
   const m = await x.find('A');
-  await assert.rejects(x.api('PATCH', '/settings', { pcEnabled: true }), { status: 400 });
-  assert.equal(x.h.pcs.server, null, 'off by default');
-  await x.api('PATCH', '/settings', { phonePin: '493817', phoneEnabled: true });
-  assert.equal(x.h.pcs.server, null, 'phone access alone leaves it off');
-  const r = await x.api('PATCH', '/settings', { pcEnabled: true }); assert.ok(r.pcs.on);
+  await assert.rejects(x.api('PATCH', '/settings', { phoneEnabled: true }), { status: 400 }); await assert.rejects(x.api('PATCH', '/settings', { phonePin: '12' }), { status: 400 });
+  assert.equal(x.h.phone.server, null, 'off by default');
+  await x.api('PATCH', '/settings', { phonePin: '493817' }); assert.equal(x.h.phone.server, null, 'a PIN alone leaves it off');
+  const r = await x.api('PATCH', '/settings', { phoneEnabled: true }); assert.ok(r.phone.on);
+  assert.ok(!JSON.stringify(await x.lib()).includes('493817'));
   assert.equal(x.h.server.address().address, '127.0.0.1', 'the full helper stays on this laptop');
-  const port = x.h.pcs.server.address().port, host = '127.0.0.1:' + port, J = { host, 'content-type': 'application/json' };
+  const port = x.h.phone.server.address().port, host = '127.0.0.1:' + port, J = { host, 'content-type': 'application/json' };
   const reads = ['/api/library', '/api/search?q=network', `/api/manuals/${m.id}/find?q=network`, `/api/manuals/${m.id}/file`, `/api/manuals/${m.id}/thumb`];
   for (const p of [...reads, '/api/events', '/api/backup']) assert.equal((await raw(port, 'GET', p, { host })).status, 401, p);
   assert.equal((await raw(port, 'GET', '/api/library', { host: 'evil.example:' + port })).status, 403, 'DNS rebinding');
-  const signIn = async (p) => (await raw(p, 'POST', '/api/login', { ...J, host: '127.0.0.1:' + p }, '{"pin":"493817"}')).headers['set-cookie'][0].split(';')[0];
-  const cookie = await signIn(port), phonePort = x.h.phone.server.address().port, phoneCookie = await signIn(phonePort);
-  assert.notEqual(cookie.split('=')[0], phoneCookie.split('=')[0], 'a browser shares cookies between ports');
-  assert.equal((await raw(port, 'GET', '/api/library', { host, cookie: `${phoneCookie}; ${cookie}` })).status, 200);
-  assert.equal((await raw(port, 'GET', '/api/library', { host, cookie: phoneCookie })).status, 401);
+  assert.equal((await raw(port, 'POST', '/api/login', J, '{"pin":"000000"}')).status, 401);
+  const ok = await raw(port, 'POST', '/api/login', J, '{"pin":"493817"}'), cookie = ok.headers['set-cookie'][0].split(';')[0];
+  assert.match(ok.headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
   for (const p of reads) assert.equal((await raw(port, 'GET', p, { host, cookie })).status, 200, p);
   const lib = await raw(port, 'GET', '/api/library', { host, cookie }), l = JSON.parse(lib.body);
   assert.equal(l.folders.find((f) => f.id === l.manuals[0].folderId).path + '/A.pdf', l.manuals[0].path, 'paths start at the library folder, for Group by folder');
@@ -92,8 +73,13 @@ test('other PCs need the PIN, can change nothing, and are switched on by themsel
   assert.equal(JSON.stringify(await x.api('GET', '/backup').then(({ exportedAt, ...b }) => b)), before);
   await x.api('PATCH', '/settings', { phonePin: '271828' });
   assert.equal((await raw(port, 'GET', '/api/library', { host, cookie })).status, 401, 'a new PIN signs everyone out');
-  for (let i = 0; i < 5; i++) await raw(phonePort, 'POST', '/api/login', { ...J, host: '127.0.0.1:' + phonePort }, '{"pin":"111111"}');
-  assert.equal((await raw(port, 'POST', '/api/login', J, '{"pin":"271828"}')).status, 429, 'wrong PINs on the phone page count here too');
-  await x.api('PATCH', '/settings', { pcEnabled: false });
-  await assert.rejects(raw(port, 'GET', '/api/library', { host })); assert.ok(x.h.phone.server, 'the phone page stays on');
+  // The address other PCs had before leads to this one, and nowhere else.
+  const oldPort = x.h.phone.old.address().port, was = '127.0.0.1:' + oldPort, moved = await raw(oldPort, 'GET', '/', { host: was });
+  assert.deepEqual([moved.status, moved.headers.location], [302, `http://${host}/`]);
+  assert.equal((await raw(oldPort, 'GET', '/', { host: 'evil.example:' + oldPort })).status, 403);
+  assert.equal((await raw(oldPort, 'GET', '/api/library', { host: was, cookie })).status, 401); assert.equal((await raw(oldPort, 'POST', '/api/login', { ...J, host: was }, '{"pin":"271828"}')).status, 410);
+  for (let i = 0; i < 5; i++) await raw(port, 'POST', '/api/login', J, '{"pin":"111111"}');
+  assert.equal((await raw(port, 'POST', '/api/login', J, '{"pin":"271828"}')).status, 429, 'locked after five wrong PINs');
+  await x.api('PATCH', '/settings', { phoneEnabled: false });
+  await assert.rejects(raw(port, 'GET', '/api/library', { host })); await assert.rejects(raw(oldPort, 'GET', '/', { host: was }));
 });

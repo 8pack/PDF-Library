@@ -1,4 +1,4 @@
-// Small HTTP pieces shared by the laptop and phone servers.
+// Small HTTP pieces shared by the laptop's server and the home network's.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';

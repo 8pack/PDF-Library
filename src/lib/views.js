@@ -6,5 +6,5 @@ export const VIEWS = [
   { key: 'tiles', label: 'Tiles', min: 310, row: true, chips: true, thumb: [87, 116], d: 'M3 4h7v7H3zM13 6h8M13 9h5M3 14h7v7H3zM13 16h8M13 19h5' },
   { key: 'medium', label: 'Medium', min: 130, chips: true, d: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z' },
   { key: 'large', label: 'Large', min: 180, chips: true, d: 'M3 5h8v14H3zM13 5h8v14h-8z' },
-  { key: 'xl', label: 'Extra large', min: 260, chips: true, d: 'M4 3h16v18H4zM7 17l4-5 3 3 1-1 2 3z' },
+  { key: 'xl', label: 'Extra large', short: 'XL', min: 260, chips: true, d: 'M4 3h16v18H4zM7 17l4-5 3 3 1-1 2 3z' },
 ];

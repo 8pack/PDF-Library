@@ -14,7 +14,7 @@ function watcher(root) {
 export function near(el, ready) {
   // A card far away doesn't lay out what is inside it, so the card itself is watched.
   const target = el.closest('.card') ?? el, main = el.closest('main');
-  const root = main && getComputedStyle(main).overflowY !== 'visible' ? main : null; // On a phone the whole page scrolls.
+  const root = main && getComputedStyle(main).overflowY !== 'visible' ? main : null;
   const w = watcher(root);
   waiting.set(target, ready); w.observe(target); w.left++;
   return { destroy() { w.unobserve(target); waiting.delete(target); if (!--w.left) { w.disconnect(); watchers.delete(root); } } };

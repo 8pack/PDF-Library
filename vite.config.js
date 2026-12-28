@@ -34,5 +34,5 @@ export default defineConfig({
   define: { __PDFJS_DATA__: JSON.stringify(`/pdfjs-${version}/`), __PERSONAL__: JSON.stringify(personal) },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
-  build: { outDir, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 900, rollupOptions: { input: personal ? { main: 'index.html', phone: 'phone.html' } : { main: 'index.html' } } },
+  build: { outDir, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 900, rollupOptions: { input: { main: 'index.html' } } },
 });

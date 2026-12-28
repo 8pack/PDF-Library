@@ -7,9 +7,9 @@ export const DEFAULT_SETTINGS = {
   withDefault: false, hideDefault: false, // Website only. PDFs that are only in Default: whether All PDFs has them, and whether they are left out everywhere.
   leftOpen: true, rightOpen: true,
   pauseHidden: true, pauseGames: true, games: [], paused: false,
-  phoneEnabled: false, pcEnabled: false, phonePin: null, // One PIN for both.
+  phoneEnabled: false, phonePin: null, // Phones and other PCs.
 };
-// Settings that a backup carries. Phone access is left out on purpose.
+// Settings that a backup carries. Network access is left out on purpose.
 const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'games'];
 
 export const SCHEMA = `
