@@ -50,6 +50,9 @@ test('grouping by folder indents subfolders and links to the ones added themselv
   const site = [F(1, 'Books', 'Books'), F(2, 'VW', 'VW', { within: { id: 1, path: 'Car/VW' } })];
   assert.deepEqual(show([M(1, 'Books/Car/VW/Old/a.pdf', ['VW/Old/a.pdf']), M(2, 'Books/Car/b.pdf')], site), ['Books:', '  Car:2', '    > VW', 'VW:', '  Old:1']);
 });
+test('grouping by folder still works for a list without paths', () => {
+  assert.deepEqual(groupByFolder([{ id: 1, folderId: 2 }], [{ id: 1, name: 'A', kind: 'folder' }, { id: 2, name: 'B', kind: 'folder' }]).map((g) => [g.title, g.items.length]), [['B', 1]]);
+});
 test('folding a folder away hides its subfolders too, and each remembers its own state', () => {
   const F = (id, name, path) => ({ id, name, path, kind: 'folder' }), M = (id, path) => ({ id, path });
   const flat = groupByFolder([M(1, 'D:\\B\\a.pdf'), M(2, 'D:\\B\\Car\\b.pdf'), M(3, 'D:\\B\\Car\\Old\\c.pdf'), M(4, 'D:\\B\\Garden\\d.pdf'), M(5, 'D:\\Z\\e.pdf')], [F(1, 'B', 'D:\\B'), F(2, 'Z', 'D:\\Z')]), tree = nest(flat);

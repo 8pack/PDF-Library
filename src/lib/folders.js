@@ -1,12 +1,13 @@
 // The list grouped by folder: each folder in the library, with its subfolders indented below it.
 const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const plain = (p) => p.replace(/\\/g, '/').replace(/\/+$/, ''), low = (s) => s.toLowerCase();
+const plain = (p) => (p ?? '').replace(/\\/g, '/').replace(/\/+$/, ''), low = (s) => s.toLowerCase();
 const under = (path, root) => low(path).startsWith(low(root) + '/');
 
 /**
  * Returns the headings in order: { key, id, title, path, line, depth, items }, id being the folder's own where it was added to the library
  * and line the folders its title names. A subfolder that was added to the library itself has its
  * own place in the list, so where it would have been there is { key, to, title, depth, items: [] } instead, `to` being that folder's id.
+ * A PDF without a path goes straight under its folder.
  * folders[].within ({ id, path }) names the folder around it where paths can't tell, as on the website. prefer: a folder to show a
  * PDF under when it has copies in several. Subfolders that hold nothing but one other subfolder share its heading: "Car > Golf".
  */

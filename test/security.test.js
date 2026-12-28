@@ -82,6 +82,7 @@ test('other PCs need the PIN, can change nothing, and are switched on by themsel
   assert.equal((await raw(port, 'GET', '/api/library', { host, cookie: phoneCookie })).status, 401);
   for (const p of reads) assert.equal((await raw(port, 'GET', p, { host, cookie })).status, 200, p);
   const lib = await raw(port, 'GET', '/api/library', { host, cookie }), l = JSON.parse(lib.body);
+  assert.equal(l.folders.find((f) => f.id === l.manuals[0].folderId).path + '/A.pdf', l.manuals[0].path, 'paths start at the library folder, for Group by folder');
   assert.equal(l.manuals.length, 1); assert.ok(!lib.body.toString().includes(path.basename(x.dir)), 'no file paths');
   assert.ok(!('games' in l.settings) && !('phonePinSet' in l.settings));
   assert.deepEqual(JSON.parse((await raw(port, 'GET', `/api/manuals/${m.id}/find?q=network`, { host, cookie })).body), { ready: true, pages: [{ page: 1, hits: 1 }] });

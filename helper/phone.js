@@ -14,6 +14,21 @@ export function addresses(port) {
   return Object.values(os.networkInterfaces()).flat().filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map((a) => `http://${a.address}:${port}`);
 }
 
+/** Rewrites paths to start at the library folder's name, so another PC can group by folder without learning where the files are. */
+export function shortPaths(folders) {
+  const plain = (p) => p.replace(/\\/g, '/').replace(/\/+$/, ''), low = (p) => plain(p).toLowerCase() + '/', used = new Set(), out = [];
+  // Longest first: a file is in the innermost folder that holds it.
+  const holder = (p) => out.filter((f) => low(p).startsWith(f.low) && low(p) !== f.low).sort((a, b) => b.low.length - a.low.length)[0];
+  const short = (p) => { const f = holder(p); return f && f.short + plain(p).slice(f.low.length - 1); };
+  for (const f of [...folders].sort((a, b) => a.path.length - b.path.length)) {
+    const name = f.name.replace(/[\\/]/g, ' ').trim() || 'Folder';
+    let mine = short(f.path) ?? name;
+    for (let i = 2; used.has(mine.toLowerCase()); i++) mine = `${name} (${i})`;
+    used.add(mine.toLowerCase()); out.push({ id: f.id, low: low(f.path), short: mine });
+  }
+  return { folder: (id) => out.find((f) => f.id === id).short, file: short };
+}
+
 const DAY = 24 * 3600e3;
 const PHONE = { setting: 'phoneEnabled', cookie: 'ml', page: 'phone.html' }, PC = { setting: 'pcEnabled', cookie: 'mlpc', page: 'index.html' };
 export class Phone {
@@ -66,13 +81,14 @@ export class Phone {
     if (!this.signedIn(req)) throw fail(401, 'Enter the PIN first.');
     if (p === '/api/library') {
       const s = this.store.settings();
+      const folders = this.store.folders(), at = shortPaths(folders);
       if (this.pc) return json(res, {
         settings: Object.fromEntries(['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'leftOpen', 'rightOpen'].map((k) => [k, s[k]])), tags: this.store.tags(),
-        folders: this.store.folders().map(({ path, ...f }) => f), manuals: this.store.manuals().map(({ path, copies, ...m }) => m),
+        folders: folders.map((f) => ({ ...f, path: at.folder(f.id) })), manuals: this.store.manuals().map(({ lost, ...m }) => ({ ...m, path: at.file(m.path), copies: m.copies.map(at.file) })),
       });
       return json(res, {
-        settings: { theme: s.theme, border: s.border }, tags: this.store.tags(), folders: this.store.folders().map(({ id, name, tags }) => ({ id, name, tags })),
-        manuals: this.store.manuals().map(({ path, copies, ...m }) => m), // The phone doesn't need to know where files are.
+        settings: { theme: s.theme, border: s.border }, tags: this.store.tags(), folders: folders.map(({ id, name, tags }) => ({ id, name, tags })),
+        manuals: this.store.manuals().map(({ path, copies, lost, ...m }) => m), // The phone doesn't need to know where files are.
       });
     }
     if (p === '/api/search') return json(res, this.store.search(url.searchParams.get('q') ?? ''));
