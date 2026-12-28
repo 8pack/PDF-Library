@@ -1,17 +1,31 @@
+<script module>
+  let kept = null; // How the last PDF was shown, for the next one the arrows lead to.
+</script>
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { api, app, go, plural, viewing, web } from '../lib/state.svelte.js';
   import { contents, openPdf, pdfjs } from '../lib/pdf.js';
   import { tint } from '../lib/icons.js';
   import { angleOf, rotated } from '../../shared/turn.js';
+  import { beside, inOrder } from '../lib/listing.js';
   import { small } from '../lib/screen.js';
   import AddTag from './AddTag.svelte';
   import PdfPage from './PdfPage.svelte';
   let { id, at } = $props();
   const m = $derived(app.byId.get(id));
-  let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state(small.current ? 'fit' : 'height'), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(window.innerWidth > 1000 && !small.current), finding = $state(false);
+  let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state(kept?.zoom ?? (small.current ? 'fit' : 'height')), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(kept?.side ?? (window.innerWidth > 1000 && !small.current)), finding = $state(false);
   let q = $state(''), found = $state.raw(null), looking = $state(false), label = $state(null);
   const hint = app.hint; app.hint = ''; // The words that led here from a search inside manuals.
+  kept = null; app.trip.push(id);
+  // The PDFs before and after this one in the library list, as it was when this one was opened.
+  const list = app.list.includes(id) ? app.list : inOrder(app), usable = (i) => app.byId.get(i)?.state === 'ok';
+  const before = $derived(beside(list, id, -1, usable)), after = $derived(beside(list, id, 1, usable));
+  function hop(to) {
+    if (!to) return;
+    kept = { side: side && !small.current, zoom: typeof zoom === 'string' ? zoom : null };
+    app.sel = app.anchor = to; app.picked = new Set([to]);
+    location.replace('#/view/' + to); // Back still leads to the library.
+  }
   let unlock = $state.raw(null), password = $state('');
 
   onMount(() => {
@@ -82,7 +96,10 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); find(); return; }
     if (e.target.closest?.('input, textarea, select') || e.altKey) return;
     if (e.ctrlKey || e.metaKey) { if (['+', '='].includes(e.key)) { e.preventDefault(); zoomBy(1.2); } else if (e.key === '-') { e.preventDefault(); zoomBy(1 / 1.2); } else if (e.key === '0') { e.preventDefault(); zoom = small.current ? 'fit' : 'height'; } return; }
-    const to = { ArrowRight: page + 1, PageDown: page + 1, ArrowLeft: page - 1, PageUp: page - 1, Home: 1, End: total }[e.key];
+    const across = { ArrowRight: 1, ArrowLeft: -1 }[e.key], along = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (across) { e.preventDefault(); if (!sheet?.pan(across) && !e.repeat) hop(across > 0 ? after : before); return; }
+    if (along) { e.preventDefault(); sheet?.line(along, e.repeat); return; }
+    const to = { PageDown: page + 1, PageUp: page - 1, Home: 1, End: total }[e.key];
     if (to !== undefined) { e.preventDefault(); turn(to); } else if (e.key === '/') { e.preventDefault(); find(); } else if (e.key === 'Escape') { if (menu) { menu = null; turner.focus(); } else go('#/'); }
   }
 </script>
@@ -126,10 +143,13 @@
       {:else if pdf && !savedHere && !viewing}<button onclick={() => (label = heading ?? 'Page ' + page)}>+ Save this page</button>{/if}
       {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class="nav item" style="padding-left:{12 + o.depth * 14}px" onclick={() => visit(o.page)}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
+    <div class="stage">
     {#if pdf}<div class="paper"><PdfPage bind:this={sheet} {pdf} {page} {zoom} angle={angleOf(turned, page)} find={found?.needle ?? (page === at ? hint : '')} onpage={turn} onzoom={(z) => (zoom = z)} onscale={(s) => (scale = s)} onedges={(e) => (edge = e)} />
       {#if !small.current}<div class="arrows" onwheel={(e) => sheet.roll(e)}><button onclick={() => sheet.nudge(-1)} disabled={page <= 1 && edge.top} aria-label="Scroll up" title="Scroll up, then to the previous page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7" /></svg></button><button onclick={() => sheet.nudge(1)} disabled={page >= total && edge.end} aria-label="Scroll down" title="Scroll down, then to the next page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg></button></div>{/if}</div>
     {:else if unlock}<form class="note" onsubmit={(e) => { e.preventDefault(); const u = unlock; unlock = null; u.answer(password); password = ''; }}><strong>This PDF has a password</strong>{#if unlock.wrong}<span class="warn">That password didn’t work.</span>{/if}<input type="password" aria-label="Password" autocomplete="off" bind:value={password}><button class="primary">Open</button></form>
     {:else}<div class="note">{#if problem}<p>{problem}</p><a href="#/">Back to the library</a>{:else}<p class="muted">Opening…</p>{/if}</div>{/if}
+    {#if before || after}{#each [[before, 'Previous', 'M15 5l-7 7 7 7'], [after, 'Next', 'M9 5l7 7-7 7']] as [to, what, d] (what)}<button class="hop {what}" onclick={() => hop(to)} onwheel={(e) => sheet?.roll(e)} disabled={!to} aria-label="{what} PDF" title={to ? `${what}: ${app.byId.get(to)?.name}` : undefined}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg></button>{/each}{/if}
+    </div>
     {#if side && m}<aside>
       <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}{#if viewing}<span class="chip mini" style={tint(t)}>{t.name}</span>{:else}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/if}{/each}{#each app.fixedOn(m) as t (t.id)}<span class="chip mini" style={tint(t)} title="From this website">{t.name}</span>{/each}</div>
       {#if !viewing}<AddTag onadd={(t) => app.tagNew([id], t)} />
@@ -149,8 +169,9 @@
   .size { min-width: 40px; text-align: center; } .fit[aria-pressed=true] { background: var(--active); border-color: var(--accent); }
   .turn.float { position: fixed; z-index: 21; width: 320px; padding: 12px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   .turn { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; } .turn button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; padding: 0 9px; } .turn .all { grid-column: 1 / -1; }
+  .stage { position: relative; flex: 1; min-width: 0; display: flex; } .hop { position: absolute; z-index: 3; top: calc(50% - 22px); } .Previous { left: 20px; } .Next { right: 32px; } .phone .hop { top: auto; bottom: 12px; opacity: .85; } .phone .Previous { left: 12px; } .phone .Next { right: 12px; }
   .paper { position: relative; flex: 1; min-width: 0; display: flex; } .arrows { position: absolute; right: 32px; bottom: 28px; z-index: 3; display: flex; flex-direction: column; gap: 8px; }
-  .arrows button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,.35); } .arrows button:disabled { opacity: 1; color: var(--muted); } .arrows button:disabled svg { opacity: .45; }
+  :is(.arrows button, .hop) { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,.35); } :is(.arrows button, .hop):disabled { opacity: 1; color: var(--muted); } :is(.arrows button, .hop):disabled svg { opacity: .45; }
   .note { flex: 1; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; padding: 24px; text-align: center; }
   @media (max-width: 900px) { aside { display: none; } nav { flex-basis: 180px; } }
   /* A phone: a slim bar above, the page buttons in reach of a thumb, and the rest behind a button. */

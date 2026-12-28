@@ -99,21 +99,42 @@
   /** Touches have to be listened to this way to be able to hold back the browser's own zoom. */
   function fingers(el) { el.addEventListener('touchmove', moved, { passive: false }); return { destroy: () => el.removeEventListener('touchmove', moved) }; }
 
-  // Scrolling past the end of a page turns it, after a small extra push.
+  const over = (side) => box['scroll' + side] - box['client' + side] > 2; // Whether the page is larger than the area, in Width or Height.
+  // With the whole page in view, each notch of a mouse wheel turns it. A touchpad sends a stream instead: one page as it starts, then one more now and again.
+  let last = -1e4, smooth = -1e4, sum = 0, first = true;
+  function flip(e) {
+    const dy = e.deltaY * [1, 33, 600][e.deltaMode], even = !!e.wheelDeltaY && e.wheelDeltaY % 120 === 0;
+    if (!even) smooth = e.timeStamp;
+    if (e.timeStamp - last > 150 || sum * dy < 0) { sum = 0; first = true; }
+    last = e.timeStamp; sum += dy;
+    if (e.timeStamp - smooth <= 500 && Math.abs(sum) < (first ? 8 : 400)) return;
+    first = false; sum = 0;
+    onpage?.(page + Math.sign(dy));
+  }
+  // Otherwise, scrolling past the end of a page turns it, after a small extra push.
   let push = 0, goal = null, land = null;
   function wheel(e) {
     if (e.ctrlKey || !e.deltaY) return;
     goal = null;
+    if (!over('Height')) { push = 0; return flip(e); }
     const down = e.deltaY > 0, end = down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 2 : box.scrollTop <= 0;
     push = end && Math.sign(push) !== -Math.sign(e.deltaY) ? push + e.deltaY : 0;
     if (Math.abs(push) > 250) { push = 0; onpage?.(page + (down ? 1 : -1), down ? 'top' : 'bottom'); }
   }
+  const calm = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   export function scrollTo(where) { goal = null; land = where; if (box) box.scrollTop = where === 'bottom' ? box.scrollHeight : 0; }
   /** One press of an arrow: most of a screen up (-1) or down (1), then on to the next page. */
   export function nudge(d) {
     const to = nextStop(box, goal ?? box.scrollTop, d); // Quick presses add up, even while still scrolling.
     if (to === null) return onpage?.(page + d, d > 0 ? 'top' : 'bottom');
-    goal = to; box.scrollTo({ top: to, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    goal = to; box.scrollTo({ top: to, behavior: calm() });
+  }
+  /** Moves sideways over a page wider than the area. False when all of its width is in view. */
+  export function pan(d) { if (!over('Width')) return false; box.scrollBy({ left: d * box.clientWidth * 0.3, behavior: calm() }); return true; }
+  /** The up and down keys: a little further, or the next page once there is no more. Holding a key stops at the end of a page. */
+  export function line(d, held) {
+    if (over('Height') && nextStop(box, box.scrollTop, d) !== null) return box.scrollBy({ top: d * 60 });
+    if (!held) onpage?.(page + d, d > 0 ? 'top' : 'bottom');
   }
   /** Lets the wheel work over buttons that lie on top of the page. */
   export function roll(e) { if (e.ctrlKey) return; wheel(e); box.scrollBy(e.deltaX, e.deltaY); }

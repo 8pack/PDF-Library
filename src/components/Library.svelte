@@ -2,8 +2,8 @@
   import { onMount, tick } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
-  import { about, fitting, groupBy, matcher, sorters, warning } from '../lib/filter.js';
-  import { groupByFolder, nest, visible } from '../lib/folders.js';
+  import { about, fitting, matcher } from '../lib/filter.js';
+  import { visible } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
@@ -18,24 +18,19 @@
   import Star from './Star.svelte';
   import Thumb from './Thumb.svelte';
   import TagIcon from './TagIcon.svelte';
+  import { grouped, listed, passes } from '../lib/listing.js';
   import { narrow, small } from '../lib/screen.js';
 
-  let leftNarrow = $state(false), rightNarrow = $state(narrow.current && app.peek), options = $state(false), main, box, menu = $state(null), inside = $state.raw([]), searching = $state(false);
+  let leftNarrow = $state(false), rightNarrow = $state(narrow.current && app.peek), options = $state(false), main, box, menu = $state(null), inside = $state.raw(app.inside.q === app.q ? app.inside.list : []), searching = $state(false);
   app.peek = false; // Set when the viewer sends someone here to see a PDF's details.
   const left = $derived(narrow.current ? leftNarrow : app.settings.leftOpen), right = $derived(narrow.current ? rightNarrow : app.settings.rightOpen);
   const flipLeft = () => (narrow.current ? ((leftNarrow = !leftNarrow), (rightNarrow = false)) : app.set({ leftOpen: !left })), flipRight = () => (narrow.current ? ((rightNarrow = !rightNarrow), (leftNarrow = false)) : app.set({ rightOpen: !right }));
 
   const view = $derived(VIEWS.find((v) => v.key === app.view) ?? VIEWS[5]);
-  const passes = (m, tags) => app.shows(m, app.nav) && app.tagFilter.every((t) => tags.some((x) => x.id === t));
-  const items = $derived.by(() => {
-    const match = matcher(app.q), out = [];
-    for (const m of app.manuals) { const tags = app.allTags(m); if (passes(m, tags) && match(m, tags)) out.push({ ...m, all: tags, warn: warning(m) }); }
-    return out.sort(sorters[app.nav === 'recent' ? 'recent' : app.settings.sort] ?? sorters.name);
-  });
+  const items = $derived(listed(app));
   /** How many PDFs would show if All PDFs had those in Default too. */
   const inDefault = $derived.by(() => { if (items.length || app.nav !== 'all' || app.choice.withDefault || app.choice.hideDefault) return 0; const match = matcher(app.q); return app.manuals.filter((m) => { const tags = app.allTags(m); return m.folderIds.includes(app.defaultId) && app.tagFilter.every((t) => tags.some((x) => x.id === t)) && match(m, tags); }).length; });
-  const by = $derived(app.settings.group ? 'device' : 'brand');
-  const groups = $derived(nest(app.settings.folders ? groupByFolder(items, app.folders, app.nav) : app.settings.group || app.settings.brands ? groupBy(items, by).map((g) => ({ ...g, key: `${by}:${g.title}` })) : [{ key: '', title: '', items }]));
+  const groups = $derived(grouped(app, items));
   // Search opens every group, so that no match is out of sight. Those folded meanwhile are forgotten when it ends.
   let closedInSearch = $state.raw(new Set());
   const seeking = $derived(!!app.q.trim()), closed = $derived(seeking ? closedInSearch : app.closed);
@@ -55,7 +50,7 @@
   }
   const order = $derived(visible(groups, closed).map((m) => m.id));
   const picked = $derived([...app.picked].map((i) => app.byId.get(i)).filter(Boolean));
-  const results = $derived(inside.map((r) => ({ ...r, m: app.byId.get(r.id) })).filter((r) => r.m && passes(r.m, app.allTags(r.m))));
+  const results = $derived(inside.map((r) => ({ ...r, m: app.byId.get(r.id) })).filter((r) => r.m && passes(app, r.m, app.allTags(r.m))));
   const navLabel = $derived(app.nav === 'fav' ? 'Favourites' : app.nav === 'recent' ? 'Recently opened' : (app.folders.find((f) => f.id === app.nav)?.kind === 'default' ? '' : 'Folder: ') + (app.folders.find((f) => f.id === app.nav)?.name ?? ''));
   const filtering = $derived(app.nav !== 'all' || app.q.trim() || app.tagFilter.length);
 
@@ -64,14 +59,33 @@
     if (q.trim().length < 2) { inside = []; searching = false; return; }
     let old = false;
     searching = true;
-    const t = setTimeout(async () => { try { const r = await api('GET', '/search?q=' + encodeURIComponent(q)); if (!old) inside = r; } catch { if (!old) inside = []; } if (!old) searching = false; }, 220);
+    const t = setTimeout(async () => { try { const r = await api('GET', '/search?q=' + encodeURIComponent(q)); if (!old) { inside = r; app.inside = { q, list: r }; } } catch { if (!old) inside = []; } if (!old) searching = false; }, 220);
     return () => { old = true; clearTimeout(t); };
   });
   $effect(() => { void app.nav; leftNarrow = false; }); // On a phone, choosing a folder goes straight to its PDFs.
   $effect(() => { if (app.nav !== 'all' && Number.isInteger(app.nav) && !app.folders.some((f) => f.id === app.nav)) app.nav = 'all'; });
   $effect(() => { if (app.choice.hideDefault && app.nav === app.defaultId) app.nav = 'all'; });
   $effect(() => { const live = app.tagFilter.filter((t) => app.tagById.has(t)); if (live.length !== app.tagFilter.length) app.tagFilter = live; });
-  onMount(() => { main.scrollTop = app.scroll; return () => { app.scroll = main?.scrollTop ?? 0; clearTimeout(timer); }; });
+  $effect(() => { app.list = [...new Set([...order, ...results.map((r) => r.m.id)])]; }); // What the viewer's arrows go through.
+  // The place in the list is kept as what was in view, since cards out of view only have a guessed height.
+  const spots = () => [...main.querySelectorAll('[data-spot]')], from = (el) => el.getBoundingClientRect().top - main.getBoundingClientRect().top;
+  function leave() {
+    const top = main.querySelector('.top').offsetHeight;
+    app.place = { top: main.scrollTop, spots: spots().map((el) => [el.dataset.spot, from(el), el.offsetHeight]).filter(([, y, h]) => y + h > top && y < main.clientHeight).map(([key, y]) => [key, y]) };
+    app.trip = [];
+  }
+  function comeBack() {
+    if (!app.place) return;
+    const { top, spots: seen } = app.place, all = new Map(spots().map((el) => [el.dataset.spot, el])), last = app.trip.length > 1 && all.get('card' + app.trip.at(-1));
+    main.scrollTop = top;
+    // One that was opened may have moved, when sorted by last opened. Any other will do.
+    const [key, y] = seen.find(([k]) => all.has(k) && !app.trip.some((id) => k === 'card' + id)) ?? seen.find(([k]) => all.has(k)) ?? [];
+    const el = all.get(key);
+    if (el) main.scrollTop += from(el) - y;
+    if (last && (from(last) < 0 || from(last) + last.offsetHeight > main.clientHeight)) return glide(main, last, Math.max(80, (main.clientHeight - last.offsetHeight) / 2), 1); // Went on to one further away.
+    if (el) glide(main, el, y, 1);
+  }
+  onMount(() => { comeBack(); app.leaving = leave; return () => { app.leaving = null; clearTimeout(timer); }; });
 
   // ---- choosing cards, the way Windows does it
   let timer, long = false;
@@ -147,14 +161,14 @@
 
 {#snippet bars(open, dir)}<span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${-45 * dir}deg) scaleX(.55)` : 'translateY(-6px)'}"></span><span class="bar" style="opacity:{open ? 0 : 1}"></span><span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${45 * dir}deg) scaleX(.55)` : 'translateY(6px)'}"></span>{/snippet}
 {#snippet cards(g)}<div class={['grid', view.key, { rows: view.row }]} style="margin-left:{indent(g)}px;grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
-  {#each g.items as m (m.id)}<div class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok', tagged: m.all.length }]}>
+  {#each g.items as m (m.id)}<div data-spot="card{m.id}" class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok', tagged: m.all.length }]}>
     <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
       <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} /></span>
       <span class="text"><span class="name break">{m.name}</span>{#if m.warn}<small class="warn">{m.warn}</small>{:else if view.key === 'tiles'}<small class="muted">{about(m)}</small>{/if}</span></button>
     {#if view.chips && m.all.length}<span class="chips">{@render chips(m, view.key === 'tiles' ? fitting(m.all) : undefined)}</span>{/if}
     <Star manual={m} class="corner" /></div>{/each}
 </div>{/snippet}
-{#snippet lines(g)}{#each g.items as m (m.id)}<div role="row" style="--in:{8 + indent(g)}px" class={['tr', { sel: app.picked.has(m.id), dim: m.state !== 'ok' }]}><div role="cell" class="row" style="flex-wrap:nowrap"><Star manual={m} size={16} />
+{#snippet lines(g)}{#each g.items as m (m.id)}<div role="row" data-spot="card{m.id}" style="--in:{8 + indent(g)}px" class={['tr', { sel: app.picked.has(m.id), dim: m.state !== 'ok' }]}><div role="cell" class="row" style="flex-wrap:nowrap"><Star manual={m} size={16} />
   <button class="plain name" data-card={m.id} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} oncontextmenu={(e) => context(e, m)}>{m.name}{#if m.warn}<br><small class="warn">{m.warn}</small>{/if}</button></div>
   <div role="cell">{m.folder}</div><div role="cell">{m.pages ?? ''}</div><div role="cell">{@render chips(m)}</div></div>{/each}{/snippet}
 {#snippet tree(list, body)}{#each list as g (g.key)}{#if g.to !== undefined}<div class="link" style="margin-left:{indent(g)}px"><button class="goto" onclick={() => jump(g.to)}>Go to subfolder {g.title} <span aria-hidden="true">→</span></button></div>
@@ -197,7 +211,7 @@
     {:else if items.length}<div class="cards">{@render tree(groups, cards)}</div>{/if}
 
     {#if results.length}<section id="inside" class="col"><h2>Inside manuals</h2>
-      {#each results as r (r.id + '-' + r.page)}<button class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = app.q.trim(); app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
+      {#each results as r (r.id + '-' + r.page)}<button data-spot="hit{r.id}-{r.page}" class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = app.q.trim(); app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
     </section>{/if}
   </main>
   {#if narrow.current && (left || right)}<button class="shade" aria-label="Close panel" onclick={() => (leftNarrow = rightNarrow = false)}></button>{/if}

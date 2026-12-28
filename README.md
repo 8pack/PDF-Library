@@ -40,7 +40,7 @@ Chrome and Edge on a computer remember your folders, though they may ask for per
 
 ## Shortcuts
 
-`/` search · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Esc clear · right-click for more. In the viewer: arrows or Page Up/Down turn pages, the up and down buttons on the page scroll and then turn it, Ctrl+F finds, Ctrl and + or − zoom. **Rotate** turns this page or the whole PDF, and is remembered without changing the file.
+`/` search · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Esc clear · right-click for more. In the viewer: up and down or Page Up/Down turn pages, left and right go to the PDF before or after in the list (or move across a page that is zoomed in), the up and down buttons on the page scroll and then turn it, Ctrl+F finds, Ctrl and + or − zoom. **Rotate** turns this page or the whole PDF, and is remembered without changing the file.
 
 ## Good to know
 

@@ -13,6 +13,7 @@
   let dragging = $state(false), folderPath = $state(''), busy = $state(false);
   function route() {
     const [, page = '', a, b] = location.hash.split('/');
+    app.leaving?.(); // While the list is still on the page.
     app.route = page === 'view' && Number(a) ? { page, id: Number(a), at: Number(b) || null } : page === 'settings' ? { page, section: viewing ? 'look' : a || 'folders' } : { page: 'library' };
   }
   onMount(() => { route(); app.connect(); });

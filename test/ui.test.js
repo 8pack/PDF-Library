@@ -8,6 +8,7 @@ import { about, fitting, shows } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
 import { findIcons } from '../src/lib/icons.js';
 import { groupByFolder, nest, visible } from '../src/lib/folders.js';
+import { beside } from '../src/lib/listing.js';
 import { sameTag, saveTag } from '../src/lib/tags.js';
 import { angleOf, rotated } from '../shared/turn.js';
 import { setup, until } from './util.js';
@@ -23,6 +24,11 @@ test('a sideways sweep turns the page only from the side it was at', () => {
   const at = (o) => swipe({ x: 200, dx: 0, dy: 0, ms: 200, width: 390, left: true, right: true, ...o });
   assert.deepEqual([at({ dx: -90 }), at({ dx: 90 }), at({ dx: -90, right: false }), at({ dx: 90, left: false })], [1, -1, 0, 0]);
   assert.deepEqual([at({ dx: -30 }), at({ dx: -90, dy: 80 }), at({ dx: -90, ms: 1500 }), at({ dx: 90, x: 5 })].map(Math.abs), [0, 0, 0, 0], 'a tap, a scroll, a slow drag and the phone’s own back gesture');
+});
+
+test('the PDF beside another follows the list and skips those that can’t be opened', () => {
+  const go = (id, d) => beside([4, 9, 2, 7], id, d, (i) => i !== 9);
+  assert.deepEqual([go(4, 1), go(2, -1), go(2, 1), go(7, 1), go(4, -1), go(5, 1)], [2, 4, 7, null, null, null]);
 });
 
 test('links sit in the right place on the page, also when it is turned', async (t) => {
