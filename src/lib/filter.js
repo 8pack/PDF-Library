@@ -1,6 +1,11 @@
 import { PERSONAL } from './mode.js';
 
 export const inNav = (m, key) => key === 'all' || (key === 'fav' ? m.favourite : key === 'recent' ? m.openedAt > 0 : m.folderIds.includes(key));
+/** Whether a PDF shows in a part of the library. def: the Default folder's id. One that is also in another folder always counts as that folder's. */
+export function shows(m, key, def, { withDefault, hideDefault }) {
+  const only = def !== undefined && m.folderIds.length > 0 && m.folderIds.every((f) => f === def);
+  return !(only && (hideDefault || (key === 'all' && !withDefault))) && inNav(m, key);
+}
 export function warranty(m) {
   if (!m.warranty) return '';
   const days = (Date.parse(m.warranty + 'T23:59:59') - Date.now()) / 864e5;

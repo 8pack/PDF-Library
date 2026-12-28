@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { edges, fitScale, linkBox, nextStop } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
-import { about, fitting } from '../src/lib/filter.js';
+import { about, fitting, shows } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
 import { findIcons } from '../src/lib/icons.js';
 import { groupByFolder } from '../src/lib/folders.js';
@@ -84,4 +84,12 @@ test('tiles: tags that fit on one line, and the second line', () => {
   assert.equal(fitting(tags('Baby')), 1); assert.equal(fitting(tags('Engine', 'Terios', 'Vehicle')), 2); assert.equal(fitting(tags('A very long tag name that goes on and on', 'B')), 1); assert.equal(fitting([]), 0);
   const m = { brand: '', model: '', device: '', folder: 'Manuals', pages: 1 };
   assert.equal(about(m), 'Manuals · 1 page'); assert.equal(about({ ...m, brand: 'Bosch', model: 'X1', pages: 20 }), 'Bosch X1 · 20 pages'); assert.equal(about({ ...m, device: 'Washer', pages: null }), 'Washer');
+});
+test('Default stays out of All PDFs unless asked for, and can be hidden', () => {
+  const only = { folderIds: [1], favourite: true, openedAt: 5 }, both = { folderIds: [1, 2], favourite: false, openedAt: 0 }, own = { folderIds: [2], favourite: false, openedAt: 0 };
+  const see = (s) => ['all', 'fav', 'recent', 1, 2].map((k) => [only, both, own].map((m) => (shows(m, k, 1, s) ? 1 : 0)).join(''));
+  assert.deepEqual(see({}), ['011', '100', '100', '110', '011'], 'left out to begin with');
+  assert.deepEqual(see({ withDefault: true }), ['111', '100', '100', '110', '011']);
+  assert.deepEqual(see({ withDefault: true, hideDefault: true }), ['011', '000', '000', '010', '011']);
+  assert.equal(shows(own, 'all', undefined, {}), true);
 });

@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick } from 'svelte';
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
-  import { about, fitting, groupBy, inNav, matcher, sorters, warning } from '../lib/filter.js';
+  import { about, fitting, groupBy, matcher, sorters, warning } from '../lib/filter.js';
   import { groupByFolder } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
@@ -24,12 +24,14 @@
   const flipLeft = () => (narrow ? (leftNarrow = !leftNarrow) : app.set({ leftOpen: !left })), flipRight = () => (narrow ? (rightNarrow = !rightNarrow) : app.set({ rightOpen: !right }));
 
   const view = $derived(VIEWS.find((v) => v.key === app.settings.view) ?? VIEWS[5]);
-  const passes = (m, tags) => inNav(m, app.nav) && app.tagFilter.every((t) => tags.some((x) => x.id === t));
+  const passes = (m, tags) => app.shows(m, app.nav) && app.tagFilter.every((t) => tags.some((x) => x.id === t));
   const items = $derived.by(() => {
     const match = matcher(app.q), out = [];
     for (const m of app.manuals) { const tags = app.allTags(m); if (passes(m, tags) && match(m, tags)) out.push({ ...m, all: tags, warn: warning(m) }); }
     return out.sort(sorters[app.nav === 'recent' ? 'recent' : app.settings.sort] ?? sorters.name);
   });
+  /** How many PDFs would show if All PDFs had those in Default too. */
+  const inDefault = $derived.by(() => { if (items.length || app.nav !== 'all' || app.choice.withDefault || app.choice.hideDefault) return 0; const match = matcher(app.q); return app.manuals.filter((m) => { const tags = app.allTags(m); return m.folderIds.includes(app.defaultId) && app.tagFilter.every((t) => tags.some((x) => x.id === t)) && match(m, tags); }).length; });
   const groups = $derived(app.settings.folders ? groupByFolder(items, app.folders, app.nav) : app.settings.group || app.settings.brands ? groupBy(items, app.settings.group ? 'device' : 'brand').map((g) => ({ ...g, key: g.title })) : [{ key: '', title: '', items }]);
   const group = (e, by) => app.set({ group: false, folders: false, brands: false, [by]: e.target.checked }); // One at a time.
   const indent = (g, by = 20) => Math.min(g.depth ?? 0, 6) * by;
@@ -54,6 +56,7 @@
     return () => { old = true; clearTimeout(t); };
   });
   $effect(() => { if (app.nav !== 'all' && Number.isInteger(app.nav) && !app.folders.some((f) => f.id === app.nav)) app.nav = 'all'; });
+  $effect(() => { if (app.choice.hideDefault && app.nav === app.defaultId) app.nav = 'all'; });
   $effect(() => { const live = app.tagFilter.filter((t) => app.tagById.has(t)); if (live.length !== app.tagFilter.length) app.tagFilter = live; });
   onMount(() => { main.scrollTop = app.scroll; return () => { app.scroll = main?.scrollTop ?? 0; clearTimeout(timer); }; });
 
@@ -145,7 +148,7 @@
       {#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}</div>
     {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><BulkDevice items={picked} /><DefaultButtons items={picked} />{/if}</div>{/if}
 
-    {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : app.manuals.length ? 'No manuals found' : app.status?.busy ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p>{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}</div>{/if}
+    {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : filtering ? 'No manuals found' : app.status?.busy && app.folders.some((f) => f.kind === 'folder') ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p><div class="row" style="justify-content:center">{#if !filtering && web}<button class="primary" onclick={() => app.chooseFolder()}>Choose folder…</button>{/if}{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}{#if inDefault}<button onclick={() => app.set({ withDefault: true })}>Include {plural(inDefault, 'PDF')} from Default</button>{/if}</div></div>{/if}
 
     {#if items.length && view.key === 'details'}
       <div style="overflow-x:auto;flex:none"><table><thead><tr class="muted"><th>Name</th><th>Folder</th><th>Pages</th><th>Tags</th></tr></thead>

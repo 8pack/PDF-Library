@@ -1,4 +1,5 @@
 import { PERSONAL } from './mode.js';
+import { shows } from './filter.js';
 import { applyLook } from './looks.js';
 import { sameTag, saveTag } from './tags.js';
 
@@ -55,6 +56,16 @@ class App {
   remind = $derived(!!web && Date.now() > this.backupDue && this.manuals.some((m) => m.tags.length || m.notes || ['brand', 'model', 'device'].some((k) => m[k] && !m.given?.[k]) || m.warranty || m.saved.length));
   /** The public Default folder, on the PC where it can be changed. */
   pub = $derived(web || viewing ? null : this.folders.find((f) => f.kind === 'default') ?? null);
+  defaultId = $derived(this.folders.find((f) => f.kind === 'default')?.id);
+  /** What was chosen for Default: { withDefault, hideDefault }. Only the website asks; elsewhere its PDFs are like any other. */
+  choice = $derived(web ? this.settings : { withDefault: true, hideDefault: false });
+  shows(m, key) { return shows(m, key, this.defaultId, this.choice); }
+  /** Tags to filter by. Those that came with the website are only there while a PDF that has one can show up. */
+  usable = $derived.by(() => {
+    if (!this.siteTags.length) return this.allKnown;
+    const key = this.nav === 'all' ? 'all' : this.defaultId, used = new Set(this.manuals.filter((m) => this.shows(m, key)).flatMap((m) => this.allTags(m).map((t) => t.id)));
+    return this.allKnown.filter((t) => t.id > 0 || used.has(t.id) || this.tagFilter.includes(t.id));
+  });
   isPublic(m) { return !!this.pub && m.folderIds.includes(this.pub.id); }
   fromFolders(m) { return [...new Set(m.folderIds.flatMap((f) => this.folderTags.get(f) ?? []))]; }
   allTags(m) { return [...new Set([...m.tags, ...this.fromFolders(m), ...this.fixedOn(m).map((t) => t.id)])].map((t) => this.tagById.get(t)).filter(Boolean); }

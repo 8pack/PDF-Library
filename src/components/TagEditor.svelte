@@ -8,7 +8,7 @@
   let cur = $state(null), name = $state(''), find = $state('');
   const icons = $derived(findIcons(find));
   const tag = $derived(app.tagById.get(cur) ?? app.tags[0]);
-  const uses = $derived(tag ? app.manuals.filter((m) => app.allTags(m).includes(tag)).length : 0); // Also those that get it from their folder.
+  const uses = $derived(tag ? app.manuals.filter((m) => app.allTags(m).includes(tag) && !(app.choice.hideDefault && !app.shows(m, 'all'))).length : 0); // Also those that get it from their folder.
   const save = (patch, id = tag.id) => app.try(async () => { app.tags = (await api('PATCH', '/tags/' + id, patch)).tags; });
   async function add(e) { e.preventDefault(); await app.try(async () => { const r = await api('POST', '/tags', { name }); app.tags = r.tags; cur = r.id; name = ''; }); }
   async function del() {

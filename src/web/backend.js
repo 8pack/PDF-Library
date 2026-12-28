@@ -188,7 +188,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
 
   // ---- requests
   const { manualId, tagIds, routes: shared } = libraryRoutes({ store, emit, kick: () => jobs.kick() });
-  const SETTINGS = { string: ['theme', 'border', 'view', 'sort'], boolean: ['group', 'folders', 'brands', 'leftOpen', 'rightOpen', 'pauseHidden', 'paused'] };
+  const SETTINGS = { string: ['theme', 'border', 'view', 'sort'], boolean: ['group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pauseHidden', 'paused'] };
   const routes = [
     ...shared,
     ['GET', /^\/api\/library$/, async () => {
