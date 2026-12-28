@@ -21,7 +21,7 @@
   function drop(e) { if (!hasFiles(e)) return; e.preventDefault(); dragging = false; if (web) dropWeb(e.dataTransfer); else app.drop(e.dataTransfer.files); }
   async function dropWeb(data) { // A dropped folder can be added as it is. Loose files are copied into the browser.
     const files = [...data.files], folders = await web.droppedFolders(data.items);
-    for (const handle of folders) await app.addFolder({ handle });
+    for (const f of folders) if (f.handle || f.files.length) await app.addFolder(f); else app.say(`No PDFs were found in “${f.name}” or its subfolders.`);
     if (!folders.length || files.some((f) => /\.pdf$/i.test(f.name))) app.drop(files);
   }
   async function addSource(e) { e.preventDefault(); busy = true; if (await (web ? app.chooseFolder() : app.addFolder(folderPath))) { app.dropped = null; folderPath = ''; } busy = false; }
@@ -50,7 +50,7 @@
   <form class="dialog rise" aria-label="Add source folder" onsubmit={addSource}>
     <strong>{app.dropped.length > 1 ? plural(app.dropped.length, 'PDF') : `“${app.dropped[0]}”`} added</strong>
     {#if web}<span>A copy is kept inside this browser. Add the folder it came from too, and its other PDFs show up. The copy is removed once the same PDF is found there.</span>
-    <div class="row"><button class="primary" disabled={busy}>Choose folder…</button>{@render keep()}</div>
+    <div class="row"><button class="primary" disabled={busy && web.remembers}>Choose folder…</button>{@render keep()}</div>
     {:else}<span>Add the folder it came from too, so its other manuals show up. Your browser doesn’t reveal where a dropped file came from, so choose it here or paste the path.</span>
     <FolderInput autofocus placeholder="D:\Manuals\Garden" bind:value={folderPath} />
     <span class="muted">Until then, a copy is kept in the app’s Inbox folder. It is removed once the folder is added.</span>

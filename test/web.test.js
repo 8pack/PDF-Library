@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createBackend } from '../src/web/backend.js';
+import { fromEntry, fromInput } from '../src/web/chosen.js';
 import { isPersonal } from '../shared/mode.js';
 import { tagFile } from '../helper/publish.js';
 import { buildDefaults } from '../scripts/default-data.js';
@@ -195,4 +196,18 @@ test('website: a folder that was moved can be chosen again under its new name', 
   await assert.rejects(b.api('POST', `/folders/${id}/connect`, { handle: other }), { status: 409 });
   await b.api('POST', `/folders/${id}/connect`, { handle: new Dir('New', { 'A.pdf': pdf('A') }) }); await b.idle();
   const l = await b.lib(), now = await b.find('A'); assert.deepEqual([l.folders.find((f) => f.id === id).name, now.id, now.state, now.notes], ['New', m.id, 'ok', 'mine']);
+});
+
+test('website: folders chosen or dropped in Safari and Firefox', async (t) => {
+  const file = (webkitRelativePath, name = webkitRelativePath.split('/').at(-1)) => Object.assign(new File([pdf(name)], name, { lastModified: 1000 }), { webkitRelativePath });
+  assert.equal(fromInput([]), null);
+  const got = fromInput([file('Docs/.DS_Store'), file('Docs/A.pdf'), file('Docs/Car/B.PDF')]); assert.deepEqual([got.name, got.files.map((f) => f.path)], ['Docs', ['A.pdf', 'Car/B.PDF']]);
+  assert.deepEqual(fromInput([file('', 'A.pdf')]).files.map((f) => f.path), ['A.pdf']);
+  // A dropped folder comes in parts, and one file in it can't be read.
+  const leaf = (name, bad) => ({ name, isDirectory: false, file: (yes, no) => (bad ? no(new Error('no')) : yes(new File([pdf(name)], name))) });
+  const dir = (name, ...parts) => ({ name, isDirectory: true, createReader: () => { const left = [...parts]; return { readEntries: (yes) => yes(left.shift() ?? []) }; } });
+  const dropped = await fromEntry(dir('Docs', [leaf('A.pdf'), leaf('x.txt')], [dir('Car', [leaf('B.pdf'), leaf('C.pdf', true)])])); assert.deepEqual([dropped.name, dropped.files.map((f) => f.path)], ['Docs', ['A.pdf', 'Car/B.pdf']]);
+  const b = await site(t); await b.add(dropped); assert.deepEqual((await b.lib()).manuals.map((m) => [m.name, m.state]).sort(), [['A', 'ok'], ['B', 'ok']]);
+  const broken = new File(['x'], 'Cloud.pdf'); broken.arrayBuffer = async () => { throw new Error('not downloaded'); };
+  await b.add({ name: 'Cloud', files: [{ path: 'Cloud.pdf', file: broken }] }); await until(() => b.events.some(([e]) => e === 'unread'), 3000, 'the message'); assert.deepEqual(b.events.find(([e]) => e === 'unread')[1], { folder: 'Cloud', n: 1 });
 });

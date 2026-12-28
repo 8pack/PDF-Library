@@ -40,7 +40,7 @@
   <main>
     {#if section === 'folders'}
       <h1>Folders</h1>
-      <form class="row" onsubmit={add}>{#if web}<button class="primary" disabled={busy}>Choose folder…</button>{:else}<div class="grow" style="min-width:300px"><FolderInput placeholder="Browse, or paste a path, e.g. D:\Manuals\Car" bind:value={path} /></div><button class="primary" disabled={!path.trim() || busy}>Add folder</button>{/if}{#if app.folders.length}<button type="button" onclick={() => app.rescan()}>Rescan all</button>{/if}</form>
+      <form class="row" onsubmit={add}>{#if web}<button class="primary" disabled={busy && web.remembers}>Choose folder…</button>{:else}<div class="grow" style="min-width:300px"><FolderInput placeholder="Browse, or paste a path, e.g. D:\Manuals\Car" bind:value={path} /></div><button class="primary" disabled={!path.trim() || busy}>Add folder</button>{/if}{#if app.folders.length}<button type="button" onclick={() => app.rescan()}>Rescan all</button>{/if}</form>
       <span class="muted">Subfolders are included. Files stay where they are; tags are saved separately.{web ? (web.remembers ? ' Nothing is uploaded. Your browser may ask for permission again when you come back.' : ' Nothing is uploaded. This browser can’t remember folders, so you choose them again on each visit. Chrome and Edge on a computer can.') : ''}</span>
       {#each app.folders as f (f.id)}<section class="panel row">
         <div class="grow" style="min-width:240px">{#if f.kind === 'inbox'}<strong>Inbox</strong><br><span class="muted break">{plural(f.count, 'PDF')} you dropped in{web ? ', kept inside this browser' : ''}. Add the folder each one came from and its copy here is removed.</span>

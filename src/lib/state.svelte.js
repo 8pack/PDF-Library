@@ -129,6 +129,7 @@ class App {
       else if (event === 'failed') { this.waiting = false; this.failed = true; }
       else if (event === 'status') this.status = data;
       else if (event === 'manual') this.patch(data);
+      else if (event === 'unread') this.say(data.n ? `${plural(data.n, 'file')} in “${data.folder}” couldn’t be read. If the folder is in iCloud, download it in Finder first, then add it again.` : `“${data.folder}” couldn’t be read. Remove it, then add it again.`);
       else if (event === 'library' && this.ready) this.refresh();
     });
     this.load().then(() => { this.waiting = false; }, () => { this.failed = true; });

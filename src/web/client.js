@@ -1,4 +1,6 @@
 // The page's side of the website version: passes requests to the worker, reads PDFs for it, and asks for folders.
+import { fromEntry, fromInput } from './chosen.js';
+
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 const open = new Map();
 let seq = 0, heard = null;
@@ -23,19 +25,25 @@ export function listen(fn) { heard = fn; for (const e of early.splice(0)) fn(...
 
 /** Remembering a folder needs Chrome or Edge. Other browsers hand over its files for this visit only. */
 export const remembers = 'showDirectoryPicker' in window;
+let choosing = null; // Ends the last choice that is still open.
 /** Asks for a folder. Must be called from a click. Returns what the worker needs, or null when nothing was chosen. */
 export async function pickFolder() {
   if (remembers) {
     try { return { handle: await showDirectoryPicker({ id: 'pdfs', mode: 'read' }) }; } catch (e) { if (e.name === 'AbortError') return null; throw new Error('That folder can’t be opened here. Browsers don’t allow some system folders.'); }
   }
   const list = await new Promise((resolve) => {
-    const el = Object.assign(document.createElement('input'), { type: 'file', webkitdirectory: true, multiple: true });
-    el.onchange = () => resolve([...el.files]); el.oncancel = () => resolve([]);
+    choosing?.();
+    // It has to be part of the page: Safari can throw away a loose one while its window is open, and the choice with it.
+    const el = Object.assign(document.createElement('input'), { type: 'file', webkitdirectory: true, multiple: true, hidden: true });
+    const done = (files) => { choosing = null; el.remove(); resolve(files); };
+    choosing = () => done([]);
+    el.onchange = () => done([...el.files]); el.oncancel = () => done([]);
+    document.body.append(el);
     el.click();
   });
-  if (!list.length) return null;
-  const at = (f) => f.webkitRelativePath || f.name;
-  return { name: at(list[0]).split('/')[0], files: list.filter((f) => /\.pdf$/i.test(f.name)).map((f) => ({ path: at(f).split('/').slice(1).join('/') || f.name, file: f })) };
+  const got = fromInput(list);
+  if (got && !got.files.length) throw new Error(`No PDFs were found in “${got.name}” or its subfolders.`);
+  return got;
 }
 /** Connects a folder again after the browser has closed. Must be called from a click. Returns false when it was turned down. */
 export async function reconnect(f) {
@@ -50,8 +58,11 @@ export async function relocate(f) {
   await request('POST', `/folders/${f.id}/connect`, got);
   return true;
 }
-/** Folders dropped on the page, where the browser can say so. Must be called while the drop is being handled. */
-export const droppedFolders = (items) => Promise.all([...items].map((i) => i.getAsFileSystemHandle?.().catch(() => null))).then((all) => all.filter((h) => h?.kind === 'directory'));
+/** Folders dropped on the page, ready to be added. Must be called while the drop is being handled. */
+export function droppedFolders(items) {
+  if (remembers) return Promise.all([...items].map((i) => i.getAsFileSystemHandle?.().catch(() => null))).then((all) => all.filter((h) => h?.kind === 'directory').map((handle) => ({ handle })));
+  return Promise.all([...items].map((i) => i.webkitGetAsEntry?.()).filter((e) => e?.isDirectory).map(fromEntry));
+}
 /** Asks the browser not to clear the library by itself when the disk fills up. */
 export const persist = () => navigator.storage.persist?.().catch(() => {});
 

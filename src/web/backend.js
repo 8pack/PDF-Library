@@ -68,7 +68,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults })
     if (back) { sources.set(id, back); if (back.handle) await handles.put(id, back.handle); removed.delete(path); } else await connect(id, { handle, files });
     store.tagFolder(id, { add: tagIds(tags) });
     emit('library');
-    jobs.scan(id).catch((e) => console.error('Scan failed:', e));
+    jobs.scan(id).then((r) => { if (r?.unreadable) emit('unread', { folder: r.folder, n: r.unreadable }); }).catch((e) => { console.error('Scan failed:', e); emit('unread', { folder: folder(id).name, n: 0 }); });
     return { id };
   }
   async function keepCopy(file) {
