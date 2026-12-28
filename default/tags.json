@@ -1,5 +1,5 @@
 {
-  "note": "Made by the app. These tags are public and read-only on the website.",
+  "note": "Made by the app. These tags and product details are public and read-only on the website.",
   "tags": [
     {
       "name": "Baby",
@@ -70,5 +70,42 @@
       "Baby",
       "Manual"
     ]
+  },
+  "info": {
+    "Comfycubs Baby Wrap Carrier Instruction Manual.pdf": {
+      "brand": "Comfycubs",
+      "model": "810118118531",
+      "device": "Comfycubs Baby Wrap Carrier"
+    },
+    "Dream On Me Anna 3-in-1 Full-Size Crib Changing Table Combo Owner's Manual.pdf": {
+      "brand": "Dream On Me",
+      "model": "678-SGY",
+      "device": "Anna 3-in-1 Convertible Crib with Changing Table"
+    },
+    "Graco Modes Pramette 3-in-1 Stroller Redmond USA-NWL0000995243J.pdf": {
+      "brand": "GRACO",
+      "model": "Modes Pramette Stroller NWL0001685526C",
+      "device": "Modes Pramette 3-in-1 Stroller Redmond"
+    },
+    "Graco Turn2Me 3-in-1 Car Seat - Instruction Manual.pdf": {
+      "brand": "GRACO",
+      "model": "TURN2ME NWL0001685526C",
+      "device": "Graco Turn2Me 3-in-1 Car Seat"
+    },
+    "Infantino Flip 4-in-1 Convertible Carrier Instruction Manual V14.pdf": {
+      "brand": "Infantino",
+      "model": "200143",
+      "device": "Infantino Flip 4-in-1 Convertible Carrier"
+    },
+    "Section EM - Engine Mechanical.pdf": {
+      "brand": "Daihatsu",
+      "model": "Terios 2003",
+      "device": "Daihatsu Terios 2003"
+    },
+    "Semphis C968 3-in-1 Bedside Sleeper Bassinet - Care & Instructions.pdf": {
+      "brand": "Semphis",
+      "model": "C968",
+      "device": "3-in-1 Bedside Sleeper Bassinet"
+    }
   }
 }
