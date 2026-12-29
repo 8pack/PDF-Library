@@ -5,7 +5,7 @@
   async function add(e) { e.preventDefault(); busy = true; await (web ? app.chooseFolder() : app.addFolder(path)); busy = false; }
 </script>
 <div class="wrap"><form onsubmit={add}>
-  <h1>{web ? 'Choose a folder of PDFs' : 'Add your first folder of manuals'}</h1>
+  <h1>{web ? 'Choose a folder of PDFs' : 'Add your first folder of PDFs'}</h1>
   <p class="muted">Your PDFs stay where they are. {web ? 'Nothing is uploaded: they are read inside this browser.' : 'Nothing leaves your laptop.'}</p>
   {#if !web}<FolderInput autofocus placeholder="Browse, or paste a path, e.g. D:\Manuals" bind:value={path} />{/if}
   <button class="primary" disabled={(!web && !path.trim()) || (busy && web?.remembers !== false)}>{busy && web?.remembers !== false ? 'Adding…' : web ? 'Choose folder…' : 'Add folder'}</button>

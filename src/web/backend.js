@@ -8,9 +8,9 @@ import { defaultSource, handleSource, isInside, key, listSource, sha256 } from '
 /**
  * db: see shared/library.js. emit(event, data): tells the page. ask(op, args): has the page read a PDF.
  * handles: get(id), put(id, handle), delete(id) for remembered folders. inbox: a folder handle inside the browser.
- * copyFiles: see copies.js. defaults: { entries, tags, text(hash), thumb(hash) } made when the site was built, or null when they couldn't be loaded.
+ * copyFiles: see copies.js. online(url): whether the website can be reached. defaults: { entries, tags, text(hash), thumb(hash) } made when the site was built, or null when they couldn't be loaded.
  */
-export async function createBackend({ db, emit, ask, handles, inbox, defaults, copyFiles, careful }) {
+export async function createBackend({ db, emit, ask, handles, inbox, defaults, copyFiles, careful, online = async () => true }) {
   const store = new Library(db), sources = new Map(), removed = new Map(), copies = createCopies({ store, files: copyFiles, emit });
   if (careful) store.careful = careful;
   db.exec('CREATE TABLE IF NOT EXISTS thumbs (hash TEXT NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (hash, page))');
@@ -160,8 +160,11 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
       let from;
       try { from = await open(job.id); } catch { await checkFolders(); this.skip.add(job.id); return; }
       const read = (op, args = {}) => ask(op, { ...from, hash: job.hash, ...args }).then((r) => ({ ok: true, ...r }), (e) => ({ ok: false, error: e.message }));
+      // Without a connection nothing can be said about a PDF or the text recognition on the website, so it is tried again another time.
+      const cut = async (r) => { if (r.ok || !(from.url || job.kind === 'ocr') || await online(from.url ?? '/ocr/worker.min.js')) return false; this.skip.add(job.id); return true; };
       if (job.kind === 'thumb') {
         const r = await read('thumb', { page: job.thumb_page });
+        if (await cut(r)) return;
         if (!r.ok) bad(r.error === 'password' ? 'password' : 'unreadable');
         else if (same()) {
           if (r.data) store.run('INSERT OR REPLACE INTO thumbs VALUES (?, ?, ?)', job.hash, r.page, r.data);
@@ -172,11 +175,11 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
         const a = job.done + 1, b = Math.min(job.pages, job.done + 10);
         if (a <= job.pages) {
           const r = await read('text', { from: a, to: b });
-          if (!same()) return;
+          if (!same() || await cut(r)) return;
           store.addText(job.id, r.ok && r.rows.length ? r.rows : Array.from({ length: b - a + 1 }, (_, i) => ({ page: a + i, text: '' })));
         }
         if (b >= job.pages && same()) { store.run('UPDATE manuals SET text_state = \'done\' WHERE id = ?', job.id); emit('manual', store.manual(job.id)); }
-      } else { const r = await read('ocr', { page: job.page }); if (same()) store.setOcr(job.id, job.page, r.ok ? r.text : ''); }
+      } else { const r = await read('ocr', { page: job.page }); if (await cut(r)) return; if (same()) store.setOcr(job.id, job.page, r.ok ? r.text : ''); }
     },
   };
 
@@ -189,7 +192,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
 
   // ---- requests
   const { manualId, tagIds, routes: shared } = libraryRoutes({ store, emit, kick: () => jobs.kick() });
-  const SETTINGS = { string: ['theme', 'border', 'view', 'sort'], boolean: ['group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pauseHidden', 'paused'] };
+  const SETTINGS = { string: ['theme', 'border', 'view', 'sort', 'pages'], boolean: ['darkPages', 'group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pauseHidden', 'paused'] };
   const routes = [
     ...shared,
     ['GET', /^\/api\/library$/, async () => {
@@ -223,7 +226,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
     }],
     ['GET', /^\/api\/assets\/(\d+)$/, ({ id }) => { const a = store.asset(id); if (!a) throw fail(404, 'Not found.'); return { data: a.data, type: a.mime }; }],
     ['POST', /^\/api\/assets$/, ({ body: { data, type } }) => { if (!ASSET_TYPES.includes(type)) throw fail(415, 'Use an SVG, PNG, JPEG or WebP picture.'); need(data?.byteLength, 'That file is empty.'); if (data.byteLength > 5 << 20) throw fail(413, 'That is too large.'); return { id: store.addAsset(type, new Uint8Array(data)) }; }],
-    ['PATCH', /^\/api\/settings$/, ({ body }) => { store.setSettings(Object.fromEntries(Object.entries(SETTINGS).flatMap(([t, ks]) => ks.filter((k) => typeof body[k] === t).map((k) => [k, t === 'string' ? body[k].slice(0, 30) : body[k]])))); if ('paused' in body || 'pauseHidden' in body) jobs.changed(); return { settings: store.publicSettings() }; }],
+    ['PATCH', /^\/api\/settings$/, ({ body }) => { store.setSettings(Object.fromEntries(Object.entries(SETTINGS).flatMap(([t, ks]) => ks.filter((k) => typeof body[k] === t).map((k) => [k, t === 'string' ? body[k].slice(0, 30) : body[k]])))); if (Array.isArray(body.searches)) store.setSettings({ searches: body.searches }); if ('paused' in body || 'pauseHidden' in body) jobs.changed(); return { settings: store.publicSettings() }; }],
     ['POST', /^\/api\/visible$/, ({ body }) => { jobs.visible = !!body.visible; jobs.changed(); }],
     ['GET', /^\/api\/backup$/, () => store.exportBackup()],
     ['POST', /^\/api\/backup$/, ({ body }) => {

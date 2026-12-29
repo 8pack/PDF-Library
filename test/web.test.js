@@ -37,9 +37,9 @@ const pdf = (text) => '%PDF-' + text;
 /** Pretends to be the page: each file is one page holding its own text. */
 const reader = async (op, { file, page, from }) => { const text = await file.text(); if (op === 'thumb') { if (text.includes('needs a password')) throw new Error('password'); return { pages: 1, page: 1, data: new Uint8Array([1, 2, 3]) }; } return op === 'text' ? { rows: [{ page: from, text }] } : { text: `scan ${page}` }; };
 
-async function site(t, { db = new DatabaseSync(':memory:'), handles = new Map(), inbox = new Dir('Inbox'), defaults = null, ask = reader, disk = new Map(), room = 1e9 } = {}) {
+async function site(t, { db = new DatabaseSync(':memory:'), handles = new Map(), inbox = new Dir('Inbox'), defaults = null, ask = reader, disk = new Map(), room = 1e9, online } = {}) {
   const copyFiles = { write: async (n, f) => { const b = await f.arrayBuffer(); disk.set(n, new File([b], n, { lastModified: 5 })); }, read: async (n) => disk.get(n) ?? (() => { throw new Error('gone'); })(), remove: async (n) => { disk.delete(n); }, list: async () => [...disk.keys()], free: async () => room };
-  const events = [], b = await createBackend({ db, inbox, defaults, ask, copyFiles, emit: (e, d) => events.push([e, d]), handles: { get: async (id) => handles.get(id), put: async (id, h) => handles.set(id, h), delete: async (id) => handles.delete(id) } });
+  const events = [], b = await createBackend({ db, inbox, defaults, ask, online, copyFiles, emit: (e, d) => events.push([e, d]), handles: { get: async (id) => handles.get(id), put: async (id, h) => handles.set(id, h), delete: async (id) => handles.delete(id) } });
   t.after(() => clearTimeout(b.jobs.teller));
   const x = { ...b, events, handles, inbox, db, disk };
   x.copied = (n = 1) => until(() => events.filter(([e]) => e === 'copied').length >= n, 5000, 'the copy');
@@ -248,4 +248,12 @@ test('website: copies: not wanted, no room, cut off, and files that can’t be r
   const bad = new File(['x'], 'Cloud.pdf'); bad.arrayBuffer = async () => { throw new Error('not downloaded'); };
   const some = await site(t); await some.add({ name: 'Docs', files: [one('A.pdf'), one('Cloud.pdf', bad)], keep: true }); await some.copied(); assert.deepEqual(some.events.find(([e]) => e === 'copied')[1], { name: 'Docs', n: 1, failed: 1 });
   some.db.exec('UPDATE copies SET done = 0'); const cut = await site(t, { db: some.db, disk: some.disk }); assert.equal((await docs(cut)).offline, true, 'a copy that was cut off is chosen again'); assert.equal(cut.disk.size, 1, 'and carries on from there');
+});
+test('website: without a connection, reading a scan is put off instead of given up', async (t) => {
+  let up = false;
+  const x = await site(t, { online: async () => up, ask: async (op, a) => { if (op !== 'ocr') return op === 'text' ? { rows: [{ page: 1, text: '' }] } : reader(op, a); if (!up) throw new Error('Failed to fetch'); return { text: 'WARRANTY CARD' }; } });
+  await x.add({ handle: new Dir('Papers', { 'Scan.pdf': pdf('scan') }) });
+  const waits = () => x.db.prepare('SELECT count(*) n FROM page_text WHERE needs_ocr = 1').get().n;
+  assert.equal(waits(), 1);
+  up = true; x.jobs.kick(); await x.idle(); assert.equal(waits(), 0);
 });

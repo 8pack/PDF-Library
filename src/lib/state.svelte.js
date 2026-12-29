@@ -28,8 +28,9 @@ export async function api(method, path, body) {
   if (!r.ok) throw Object.assign(new Error(j.error ?? 'Something went wrong.'), { status: r.status });
   return j;
 }
+export const RESTART = 'This needs a restart first: Settings → Performance and backup → Restart the helper.';
 /** For requests that a helper started before an update doesn't know yet. */
-const helper = (path, body) => api('POST', path, body).catch((e) => { throw e.message === 'Not found.' ? new Error('This needs a restart first: Settings → Performance and backup → Restart the helper.') : e; });
+const helper = (path, body) => api('POST', path, body).catch((e) => { throw e.message === 'Not found.' ? new Error(RESTART) : e; });
 export const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const go = (hash) => { location.hash = hash; };
 export const openAt = (id, page) => go(`#/view/${id}${page ? '/' + page : ''}`);
@@ -229,13 +230,14 @@ class App {
   update(id, patch) { return this.try(async () => this.patch(await api('PATCH', '/manuals/' + id, patch))); }
   favourite(ids, on) { this.manuals = this.manuals.map((m) => (ids.includes(m.id) ? { ...m, favourite: on } : m)); return this.try(() => api('POST', '/manuals/bulk', { ids, favourite: on })); }
   async tag(ids, change) { return this.try(async () => { const r = await api('POST', '/manuals/bulk', { ids, ...change }); this.tags = r.tags; const by = new Map(r.manuals.map((m) => [m.id, this.dress(m)])); this.manuals = this.manuals.map((m) => by.get(m.id) ?? m); return r; }); }
-  /** Sets the device on several PDFs. Undo gives each its own back. */
-  async setDevice(all, device) {
-    const ids = all.filter((i) => !this.byId.get(i)?.given?.device);
-    if (!ids.length) return this.say('The device of these PDFs comes with this website and can’t be changed.');
-    const old = Map.groupBy(ids.map((i) => this.byId.get(i)).filter((m) => m && m.device !== device), (m) => m.device), n = [...old.values()].flat().length;
-    if (!n || !(await this.tag([...old.values()].flat().map((m) => m.id), { device }))) return;
-    this.say(device ? `Device set to “${device}” on ${plural(n, 'PDF')}` : `Device cleared on ${plural(n, 'PDF')}`, async () => { for (const [was, list] of old) await this.tag(list.map((m) => m.id), { device: was }); });
+  /** Sets the device or brand on several PDFs. Undo gives each its own back. */
+  async setField(all, field, to) {
+    const ids = all.filter((i) => !this.byId.get(i)?.given?.[field]), what = field === 'brand' ? 'Brand' : 'Device';
+    if (!ids.length) return this.say(`The ${field} of these PDFs comes with this website and can’t be changed.`);
+    const old = Map.groupBy(ids.map((i) => this.byId.get(i)).filter((m) => m && m[field] !== to), (m) => m[field]), list = [...old.values()].flat().map((m) => m.id), n = list.length;
+    if (!n || !(await this.tag(list, { [field]: to }))) return;
+    if (this.byId.get(list[0])?.[field] !== to) return this.say(RESTART); // A helper from before this could set the brand.
+    this.say(to ? `${what} set to “${to}” on ${plural(n, 'PDF')}` : `${what} cleared on ${plural(n, 'PDF')}`, async () => { for (const [was, some] of old) await this.tag(some.map((m) => m.id), { [field]: was }); });
   }
   /** Finds or makes a tag from { name, color, recolour } and returns its id. */
   makeTag(t) { return this.try(async () => { const like = sameTag(this.siteTags, t.name), r = await saveTag(api, this.tags, like && (t.color ?? 7) === 7 ? { ...t, color: like.color } : t); this.tags = r.tags; return r.id; }); }
@@ -244,6 +246,27 @@ class App {
     const had = ids.filter((i) => this.byId.get(i)?.tags.includes(tagId)), name = this.tagById.get(tagId)?.name;
     if (await this.tag(had, { remove: [tagId] })) this.say(`Removed “${name}”`, () => this.tag(had, { add: [tagId] }));
   }
+  // ---- saved searches
+  /** The search as it stands, without a name. */
+  get search() { const f = this.folders.find((x) => x.id === this.nav); return { q: this.q.trim(), how: this.how, place: f ? { folder: f.path } : Number.isInteger(this.nav) ? 'all' : this.nav, tags: this.tagFilter.map((t) => this.tagById.get(t)?.name).filter(Boolean) }; }
+  same(a, b) { const key = (s) => JSON.stringify([s.q, s.q ? [s.how.case, s.how.word, s.how.regex] : 0, s.place.folder ?? s.place, [...s.tags].sort()]); return key(a) === key(b); }
+  async saveSearch(name) {
+    name = name.trim();
+    const all = this.settings.searches ?? [], old = all.find((s) => s.name.toLowerCase() === name.toLowerCase()), s = { ...this.search, name, id: old?.id ?? Math.random().toString(36).slice(2) };
+    if (!(await this.set({ searches: old ? all.map((x) => (x === old ? s : x)) : [...all, s] }))) return;
+    if (!this.settings.searches?.length) return this.say(RESTART);
+    this.say(old ? `“${name}” updated.` : `“${name}” is in the sidebar under Saved searches.`);
+  }
+  async dropSearch(s) { const all = this.settings.searches; if (await this.set({ searches: all.filter((x) => x.id !== s.id) })) this.say(`Removed “${s.name}”`, () => this.set({ searches: all })); }
+  useSearch(s) {
+    const f = s.place.folder && this.folders.find((x) => x.path.toLowerCase() === s.place.folder.toLowerCase()), tags = s.tags.map((n) => sameTag(this.allKnown, n)?.id);
+    this.q = s.q; this.how = s.how; this.nav = f ? f.id : s.place.folder || s.place === 'gone' ? 'all' : s.place; this.tagFilter = tags.filter(Boolean);
+    if ((s.place.folder && !f) || s.place === 'gone') this.say('Its folder is no longer in the library, so this looks everywhere.'); else if (tags.includes(undefined)) this.say('One of its tags no longer exists, so it was left out.');
+  }
+  // ---- warranties that end within a month, until they are put away
+  put = $state.raw((() => { try { return JSON.parse(localStorage.getItem('ml-warranty')) ?? []; } catch { return []; } })());
+  ending = $derived.by(() => { const now = Date.now(); return this.manuals.filter((m) => { const d = m.warranty && (Date.parse(m.warranty + 'T23:59:59') - now) / DAY; return d && d >= 0 && d <= 30 && !this.put.includes(m.id + ':' + m.warranty); }).sort((a, b) => (a.warranty < b.warranty ? -1 : 1)); });
+  putAway() { this.put = [...this.put, ...this.ending.map((m) => m.id + ':' + m.warranty)].slice(-200); try { localStorage.setItem('ml-warranty', JSON.stringify(this.put)); } catch {} }
   toggleFilter(id) { this.tagFilter = this.tagFilter.includes(id) ? this.tagFilter.filter((t) => t !== id) : [...this.tagFilter, id]; }
   open(m, page) {
     if (m.state === 'offline') return this.say(web ? `Connect the folder “${m.folder}” again to open this PDF.` : `“${m.folder}” can’t be reached. Plug its drive in, or if the folder was moved, relocate it in Settings → Folders.`);
@@ -262,7 +285,7 @@ class App {
     });
   }
   /** what: a path for the helper, or what the browser's folder window returned. */
-  async addFolder(what) { return this.try(async () => { web?.persist(); const r = await api('POST', '/folders', web ? what : { path: what }); this.say('Folder added. Its manuals appear as they are found.'); this.refresh(); return r; }); }
+  async addFolder(what) { return this.try(async () => { web?.persist(); const r = await api('POST', '/folders', web ? what : { path: what }); this.say('Folder added. Its PDFs appear as they are found.'); this.refresh(); return r; }); }
   /** Asks where a folder is now. Must be called from a click. */
   relocateFolder(f) {
     return this.try(async () => {

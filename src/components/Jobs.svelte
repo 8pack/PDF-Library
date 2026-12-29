@@ -3,7 +3,7 @@
   import { app, plural } from '../lib/state.svelte.js';
   const s = $derived(app.status), q = $derived(s?.queue ?? {}), left = $derived((q.thumbs ?? 0) + (q.text ?? 0) + (q.ocr ?? 0));
   const why = { manual: 'Paused by you', hidden: 'Paused while the window is hidden' };
-  const doing = $derived(!s?.now ? 'Getting ready' : s.now.kind === 'scan' ? `Checking ${s.now.name}${s.now.total ? ` · ${s.now.done} of ${s.now.total}` : ''}` : s.now.kind === 'thumb' ? `Making thumbnails · ${q.thumbs} left` : s.now.kind === 'text' ? `Indexing text · ${plural(q.text, 'manual')} left` : `Reading scanned pages · ${q.ocr} left`);
+  const doing = $derived(!s?.now ? 'Getting ready' : s.now.kind === 'scan' ? `Checking ${s.now.name}${s.now.total ? ` · ${s.now.done} of ${s.now.total}` : ''}` : s.now.kind === 'thumb' ? `Making thumbnails · ${q.thumbs} left` : s.now.kind === 'text' ? `Indexing text · ${plural(q.text, 'PDF')} left` : `Reading scanned pages · ${q.ocr} left`);
 </script>
 {#if s?.busy || (s?.paused && left)}
   <div class="row jobs" role="status"><span class="grow muted">{s.paused === 'game' ? `Paused while ${s.game} is running` : s.paused ? why[s.paused] : doing}</span>

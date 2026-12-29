@@ -51,6 +51,8 @@ summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 }
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--grip) transparent; } }
 mark { background: var(--star); color: #1a1a1a; border-radius: 2px; }
+/* Highlights in PDFs, and the dots that stand for them. */
+.yellow { --hl: #ffe14d; } .green { --hl: #8be28b; } .blue { --hl: #8cc8ff; } .pink { --hl: #ff9ecb; } .dot { background: var(--hl); }
 ::highlight(find) { background: #ffd400; color: #000; }
 @media (max-width: 640px) and (pointer: coarse) { input, select, textarea { font-size: 16px; } .findbox input { padding-right: 108px; } } /* Smaller makes an iPhone zoom in on the field. */
 [data-shape=square] #app * { border-radius: 2px !important; }

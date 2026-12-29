@@ -6,7 +6,16 @@ export function fitScale(zoom, page, { pad: PAD = 32, ...box }) {
   if (zoom === 'fit') return hold((box.width - PAD) / page.width);
   // A page wider than the area gets a sideways scrollbar, which takes some of the height.
   const s = hold((box.height - PAD) / page.height);
+  if (box.whole) return Math.min(s, hold((box.width - PAD) / page.width)); // Two pages: both in view.
   return page.width * s > box.width - PAD ? hold((box.height - PAD - box.bar) / page.height) : s;
+}
+/** The pages that are side by side with page n, as in an open book: the first page is on its own. */
+export function spread(n, total) { if (n === 1) return [1]; const a = n - (n % 2); return a + 1 > total ? [a] : [a, a + 1]; }
+/** The page to go to from page n, one step on (1) or back (-1). */
+export function beyond(two, n, total, d) {
+  if (!two) return n + d;
+  const now = spread(n, total), to = d > 0 ? now.at(-1) + 1 : now[0] - 1;
+  return to < 1 || to > total ? n : spread(to, total)[0];
 }
 export const edges = (b) => ({ top: b.scrollTop <= EDGE, end: b.scrollTop + b.clientHeight >= b.scrollHeight - EDGE });
 /** Where one press of an arrow goes: a scroll position, or null for the next or previous page. */

@@ -103,7 +103,7 @@ export class Phone {
       const s = this.store.settings();
       const folders = this.store.folders(), at = shortPaths(folders);
       return json(res, {
-        settings: Object.fromEntries(['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'leftOpen', 'rightOpen'].map((k) => [k, s[k]])), tags: this.store.tags(),
+        settings: Object.fromEntries(['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'leftOpen', 'rightOpen', 'pages', 'darkPages'].map((k) => [k, s[k]]).concat([['searches', s.searches.map((x) => { const f = x.place.folder && folders.find((y) => y.path === x.place.folder); return f ? { ...x, place: { folder: at.folder(f.id) } } : x.place.folder ? { ...x, place: 'gone' } : x; })]])), tags: this.store.tags(),
         folders: folders.map((f) => ({ ...f, path: at.folder(f.id) })), manuals: this.store.manuals().map(({ lost, ...m }) => ({ ...m, path: at.file(m.path), copies: m.copies.map(at.file) })),
       });
     }

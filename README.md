@@ -1,6 +1,6 @@
 # Personal PDF Library
 
-Your PDF manuals in one place: tagged, searchable inside, and kept on this laptop.
+Your PDFs in one place: tagged, searchable inside, and kept on this laptop.
 
 **Open it** with the *Personal PDF Library* shortcut on the desktop. It starts a small helper program and opens the app window. Nothing starts with Windows. To stop the helper, use Settings → Performance and backup → Stop the helper. **Restart the helper**, beside it, starts a fresh one and reloads the page.
 
@@ -42,9 +42,20 @@ The same project also builds a website that anyone can open. It reads PDFs from 
 
 Chrome and Edge on a computer remember your folders, though they may ask for permission again. Safari and Firefox can’t, so they offer to keep a copy of the folder’s PDFs in the browser’s own storage. Without the copy, you choose the folder on each visit.
 
+The page itself is kept in the browser, so the website also opens without a connection. The public PDFs still need one.
+
 ## Shortcuts
 
-`/` search · Alt+C, Alt+W and Alt+R in a search field for match case, whole word and regular expression · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Esc clear · right-click for more. In the viewer: up and down or Page Up/Down turn pages, left and right go to the PDF before or after in the list (or move across a page that is zoomed in), the up and down buttons on the page scroll and then turn it, Ctrl+F finds, B saves the page with a name and a note, Ctrl and + or − zoom. **Rotate** turns this page or the whole PDF, and is remembered without changing the file.
+`/` search · Alt+C, Alt+W and Alt+R in a search field for match case, whole word and regular expression · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Esc clear · right-click for more. In the viewer: up and down or Page Up/Down turn pages, left and right go to the PDF before or after in the list (or move across a page that is zoomed in), the up and down buttons on the page scroll and then turn it, Ctrl+F finds, B saves the page with a name and a note, H highlights the selected text in the colour used last, Ctrl and + or − zoom.
+
+**View** in the viewer chooses one page, scrolling through all pages, or two pages side by side, dark pages for the night, and turning this page or the whole PDF. All of it is remembered without changing the file.
+
+## Finding things again
+
+- **Highlights:** select text in a PDF and choose a colour. Click a highlight to change its colour, add a note or remove it. They are listed under Contents, in the details panel and in search. The PDF file isn’t changed.
+- **Saved searches:** search or choose tags, then **Save this search**. It appears in the sidebar with its folder, tags and search text.
+- **Suggested product info:** Settings → Suggested product info lists brands, model numbers and devices worked out from names, folders and first pages. Nothing is saved until you accept it.
+- **Warranties:** in the sidebar, sorted by end date. A reminder appears when one ends within 30 days.
 
 ## Good to know
 

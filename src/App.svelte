@@ -56,7 +56,7 @@
     <strong>{app.dropped.length > 1 ? plural(app.dropped.length, 'PDF') : `“${app.dropped[0]}”`} added</strong>
     {#if web}<span>A copy is kept inside this browser. Add the folder it came from too, and its other PDFs show up. The copy is removed once the same PDF is found there.</span>
     <div class="row"><button class="primary" disabled={busy && web.remembers}>Choose folder…</button>{@render keep()}</div>
-    {:else}<span>Add the folder it came from too, so its other manuals show up. Your browser doesn’t reveal where a dropped file came from, so choose it here or paste the path.</span>
+    {:else}<span>Add the folder it came from too, so its other PDFs show up. Your browser doesn’t reveal where a dropped file came from, so choose it here or paste the path.</span>
     <FolderInput autofocus placeholder="D:\Manuals\Garden" bind:value={folderPath} />
     <span class="muted">Until then, a copy is kept in the app’s Inbox folder. It is removed once the folder is added.</span>
     <div class="row"><button class="primary" disabled={!folderPath.trim() || busy}>Add folder</button>{@render keep()}</div>{/if}

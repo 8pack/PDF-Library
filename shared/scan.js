@@ -4,7 +4,7 @@ import { basename } from './library.js';
 const hasUserData = (store, id) => {
   const m = store.row(id);
   return !!(m.brand || m.model || m.device || m.warranty || m.notes || m.favourite || m.thumb_kind !== 'page' || m.thumb_page !== 1
-    || store.get('SELECT 1 FROM manual_tags WHERE manual_id = ?', id) || store.get('SELECT 1 FROM saved_pages WHERE manual_id = ?', id));
+    || store.get('SELECT 1 FROM manual_tags WHERE manual_id = ?', id) || store.get('SELECT 1 FROM saved_pages WHERE manual_id = ?', id) || store.get('SELECT 1 FROM highlights WHERE manual_id = ?', id));
 };
 
 function copyDetails(store, from, to) {
@@ -13,6 +13,7 @@ function copyDetails(store, from, to) {
     b.brand || a.brand, b.model || a.model, b.device || a.device, b.warranty || a.warranty, b.notes || a.notes, a.favourite | b.favourite, a.thumb_kind, a.thumb_page, a.thumb_asset, a.last_page, a.opened_at, to);
   store.run('INSERT OR IGNORE INTO manual_tags SELECT ?, tag_id FROM manual_tags WHERE manual_id = ?', to, from);
   store.run('INSERT OR IGNORE INTO saved_pages (manual_id, page, label, note) SELECT ?, page, label, note FROM saved_pages WHERE manual_id = ?', to, from);
+  if (!store.get('SELECT 1 FROM highlights WHERE manual_id = ?', to)) store.run('INSERT INTO highlights (manual_id, page, color, text, note, rects) SELECT ?, page, color, text, note, rects FROM highlights WHERE manual_id = ?', to, from);
 }
 
 const byHash = (store, hash) => store.get('SELECT id FROM manuals WHERE hash = ?', hash)?.id;

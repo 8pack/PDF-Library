@@ -4,14 +4,14 @@
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { asQuery, exact, pattern } from '../../shared/find.js';
   import { careful } from '../lib/careful.js';
-  import { about, fields, finder, fitting, matcher, savedText } from '../lib/filter.js';
+  import { about, ends, fields, finder, fitting, matcher, savedText } from '../lib/filter.js';
   import { visible } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
   import FindOptions from './FindOptions.svelte';
   import AddTag from './AddTag.svelte';
-  import BulkDevice from './BulkDevice.svelte';
+  import BulkField from './BulkField.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
   import Publish from './Publish.svelte';
   import Sidebar from './Sidebar.svelte';
@@ -55,8 +55,19 @@
   const picked = $derived([...app.picked].map((i) => app.byId.get(i)).filter(Boolean));
   const results = $derived(inside.map((r) => ({ ...r, m: app.byId.get(r.id) })).filter((r) => r.m && passes(app, r.m, app.allTags(r.m))));
   /** Saved pages whose name or note has what was searched for. */
-  const marked = $derived.by(() => { const { q, how } = app.sought; if (!q.trim()) return []; const find = finder(q, how); return app.manuals.filter((m) => m.saved.length && passes(app, m, app.allTags(m))).flatMap((m) => m.saved.filter((s) => find(savedText(s))).map((s) => ({ ...s, m }))).slice(0, 100); });
-  const navLabel = $derived(app.nav === 'fav' ? 'Favourites' : app.nav === 'recent' ? 'Recently opened' : (app.folders.find((f) => f.id === app.nav)?.kind === 'default' ? '' : 'Folder: ') + (app.folders.find((f) => f.id === app.nav)?.name ?? ''));
+  const marked = $derived.by(() => {
+    const { q, how } = app.sought;
+    if (!q.trim()) return [];
+    const find = finder(q, how), out = [];
+    for (const m of app.manuals) if ((m.saved.length || m.highlights?.length) && passes(app, m, app.allTags(m))) {
+      for (const s of m.saved) if (find(savedText(s))) out.push({ key: 'saved' + s.id, m, page: s.page, title: s.label, text: s.note });
+      for (const h of m.highlights ?? []) if (find([h.text, h.note])) out.push({ key: 'light' + h.id, m, page: h.page, title: h.text, text: h.note, color: h.color });
+    }
+    return out.slice(0, 100);
+  });
+  let naming = $state(null); // The name being typed for a saved search.
+  const kept = $derived((app.settings.searches ?? []).some((s) => app.same(s, app.search)));
+  const navLabel = $derived(app.nav === 'fav' ? 'Favourites' : app.nav === 'recent' ? 'Recently opened' : app.nav === 'warranty' ? 'Warranties' : (app.folders.find((f) => f.id === app.nav)?.kind === 'default' ? '' : 'Folder: ') + (app.folders.find((f) => f.id === app.nav)?.name ?? ''));
   const filtering = $derived(app.nav !== 'all' || app.q.trim() || app.tagFilter.length);
 
   $effect(() => { // Search inside manuals once typing settles. Later answers never replace newer ones.
@@ -67,7 +78,7 @@
     let old = false;
     searching = true;
     const t = setTimeout(async () => { try { const r = await api('GET', '/search?' + key);
-      if (own && !r.exact) throw new Error('Searching inside manuals this way needs a restart first: Settings → Performance and backup → Restart the helper.'); // A helper from before this existed.
+      if (own && !r.exact) throw new Error('Searching inside PDFs this way needs a restart first: Settings → Performance and backup → Restart the helper.'); // A helper from before this existed.
       if (!old) { inside = own ? r.results : r; cut = !!r.more; app.inside = { key, list: inside }; } } catch (e) { if (!old) { inside = []; cut = false; if (own) trouble = e.message; } } if (!old) searching = false; }, own ? 300 : 220);
     return () => { old = true; clearTimeout(t); };
   });
@@ -181,19 +192,19 @@
   {#each g.items as m (m.id)}<div data-spot="card{m.id}" class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok', tagged: m.all.length }]}>
     <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
       <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} /></span>
-      <span class="text"><span class="name break">{m.name}</span>{#if m.warn}<small class="warn">{m.warn}</small>{:else if view.key === 'tiles'}<small class="muted">{about(m)}</small>{/if}</span></button>
+      <span class="text"><span class="name break">{m.name}</span>{#if app.nav === 'warranty'}<small class={m.warn ? 'warn' : 'muted'}>{ends(m)}</small>{:else if m.warn}<small class="warn">{m.warn}</small>{:else if view.key === 'tiles'}<small class="muted">{about(m)}</small>{/if}</span></button>
     {#if view.chips && m.all.length}<span class="chips">{@render chips(m, view.key === 'tiles' ? fitting(m.all) : undefined)}</span>{/if}
     <Star manual={m} class="corner" /></div>{/each}
 </div>{/snippet}
 {#snippet lines(g)}{#each g.items as m (m.id)}<div role="row" data-spot="card{m.id}" style="--in:{8 + indent(g)}px" class={['tr', { sel: app.picked.has(m.id), dim: m.state !== 'ok' }]}><div role="cell" class="row" style="flex-wrap:nowrap"><Star manual={m} size={16} />
-  <button class="plain name" data-card={m.id} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} oncontextmenu={(e) => context(e, m)}>{m.name}{#if m.warn}<br><small class="warn">{m.warn}</small>{/if}</button></div>
+  <button class="plain name" data-card={m.id} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} oncontextmenu={(e) => context(e, m)}>{m.name}{#if app.nav === 'warranty'}<br><small class={m.warn ? 'warn' : 'muted'}>{ends(m)}</small>{:else if m.warn}<br><small class="warn">{m.warn}</small>{/if}</button></div>
   <div role="cell">{m.folder}</div><div role="cell">{m.pages ?? ''}</div><div role="cell">{@render chips(m)}</div></div>{/each}{/snippet}
 {#snippet tree(list, body)}{#each list as g (g.key)}{#if g.to !== undefined}<div class="link" style="margin-left:{indent(g)}px"><button class="goto" onclick={() => jump(g.to)}>Go to subfolder {g.title} <span aria-hidden="true">→</span></button></div>
   {:else}{@const shut = !!g.title && closed.has(g.key)}<div class="set">{#if g.title}<h2 class={['group', { sub: g.depth }]}><button class={['head', { shut }]} id={g.depth === 0 ? 'folder-' + g.id : undefined} style="padding-left:{10 + indent(g)}px" title={g.path} aria-expanded={!shut} onclick={() => flip(g.key)} oncontextmenu={g.line && ((e) => folderMenu(e, g.line.at(-1)))}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l4 4 4-4" /></svg><span class="break">{#if g.line && reveals}{#each g.line as f, i (f.path)}{#if i}{' > '}{/if}<!-- svelte-ignore a11y_no_static_element_interactions --><span class="part" title={f.path} oncontextmenu={(e) => folderMenu(e, f)}>{f.title}</span>{/each}{:else}{g.title}{/if}</span></button></h2>{/if}
     {#if !shut}<div class="fold" transition:fold><div class="in">{#if g.items.length}{@render body(g)}{/if}{@render tree(g.subs, body)}</div></div>{/if}</div>{/if}{/each}{/snippet}
 {#snippet chips(m, max = Infinity)}{#each m.all.slice(0, max) as t (t.id)}<button class="chip mini" style={tint(t)} aria-pressed={app.tagFilter.includes(t.id)} title="Filter by {t.name}" onclick={() => app.toggleFilter(t.id)}><TagIcon tag={t} size={12} /><span class="cut">{t.name}</span></button>{/each}{#if m.all.length > max}<button class="more" title={m.all.slice(max).map((t) => t.name).join(', ')} aria-label="{m.all.length - max} more tags" onclick={(e) => pick(e, m.id)}>+{m.all.length - max}</button>{/if}{/snippet}
 
-{#snippet counted()}<span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside manuals ↓</a>{/if}</span>{/snippet}
+{#snippet counted()}<span class="muted" style="flex:1 0 auto">{items.length.toLocaleString()} shown{#if results.length}{' · '}<a href="#inside" onclick={(e) => { e.preventDefault(); document.getElementById('inside')?.scrollIntoView({ behavior: 'smooth' }); }}>{plural(results.length, 'result')} inside PDFs ↓</a>{/if}</span>{/snippet}
 {#snippet selecting()}{#if !viewing}<button onclick={() => (app.multi ? clear() : ((app.multi = true), (app.picked = new Set())))} aria-pressed={app.multi}>{app.multi ? 'Done' : 'Select'}</button>{/if}{/snippet}
 {#snippet sorting()}<label>Sort <select value={app.settings.sort} onchange={(e) => app.set({ sort: e.target.value })}><option value="name">Name</option><option value="added">Date added</option><option value="recent">Recently opened</option></select></label>
       <label><input type="checkbox" checked={app.settings.group} onchange={(e) => group(e, 'group')}> Group by device</label>
@@ -204,13 +215,15 @@
   <div class={['side', { open: left }]} style="--w:260px;justify-content:flex-end"><Sidebar onfolder={folderMenu} /></div>
   <main bind:this={main}>
     <div class="top"><button class="toggle" onclick={flipLeft} aria-label="Folders and tags" aria-expanded={left}>{@render bars(left, 1)}</button>
-      <div class="findbox"><input type="search" bind:this={box} bind:value={app.q} onkeydown={(e) => finding.key(e)} aria-invalid={!!app.wrong} aria-label="Search manuals" placeholder={small.current ? 'Search…' : 'Search names, tags, notes and inside manuals…  ( / )'}><FindOptions bind:this={finding} how={app.how} onchange={(how) => (app.how = how)} /></div>
+      <div class="findbox"><input type="search" bind:this={box} bind:value={app.q} onkeydown={(e) => finding.key(e)} aria-invalid={!!app.wrong} aria-label="Search PDFs" placeholder={small.current ? 'Search…' : 'Search names, tags, notes and inside PDFs…  ( / )'}><FindOptions bind:this={finding} how={app.how} onchange={(how) => (app.how = how)} /></div>
       <button class="toggle" onclick={flipRight} aria-label="Details" aria-expanded={right}>{@render bars(right, -1)}</button></div>
     {#if app.wrong || trouble}<p class="warn" role="status" style="margin:0">{app.wrong || trouble}</p>{/if}
     {#if filtering}<div class="row">
       {#if app.nav !== 'all'}<button class="chip" onclick={() => (app.nav = 'all')}>{navLabel} ×</button>{/if}
       {#if app.q.trim()}<button class="chip" onclick={() => (app.q = '')}>“{app.q.trim()}” ×</button>{/if}
       {#each app.tagFilter as t (t)}<button class="chip" onclick={() => app.toggleFilter(t)}>Tag: {app.tagById.get(t)?.name} ×</button>{/each}
+      {#if !viewing && !kept}{#if naming === null}<button class="plain keep" onclick={() => (naming = app.q.trim() || app.tagFilter.map((t) => app.tagById.get(t)?.name).join(' + ') || navLabel)}>☆ Save this search</button>
+        {:else}<form class="row" onsubmit={(e) => { e.preventDefault(); const n = naming; naming = null; if (n.trim()) app.saveSearch(n); }}><!-- svelte-ignore a11y_autofocus --><input autofocus onfocus={(e) => e.target.select()} aria-label="Name for this search" maxlength="80" bind:value={naming} onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); naming = null; } }}><button class="primary" disabled={!naming.trim()}>Save</button><button type="button" onclick={() => (naming = null)}>Cancel</button></form>{/if}{/if}
     </div>{/if}
     {#if !web && !viewing && app.folders.find((f) => f.id === app.nav)?.kind === 'default'}<Publish />{/if}
     {#if small.current}
@@ -220,19 +233,19 @@
     <div class="row" style="gap:12px">{@render counted()}
       {@render sorting()}
       {@render selecting()}</div>{/if}
-    {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><BulkDevice items={picked} /><DefaultButtons items={picked} />{/if}</div>{/if}
+    {#if !right && (app.multi || picked.length > 1)}<div class="row bulk"><span>{picked.length} selected · add tag:</span>{#each app.tags as t (t.id)}<button class="chip" style={tint(t)} disabled={!picked.length} onclick={() => app.tag([...app.picked], { add: [t.id] })}>+ {t.name}</button>{/each}<button onclick={() => (app.picked = new Set(order))}>Select all</button>{#if picked.length}<AddTag onadd={(t) => app.tagNew([...app.picked], t)} placeholder="New tag + Enter" /><BulkField items={picked} /><BulkField items={picked} field="brand" /><DefaultButtons items={picked} />{/if}</div>{/if}
 
-    {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside manuals…' : filtering ? 'No manuals found' : app.status?.busy && app.folders.some((f) => f.kind === 'folder') ? 'Looking for manuals…' : 'There are no PDFs in your folders yet.'}</p><div class="row" style="justify-content:center">{#if !filtering && web}<button class="primary" onclick={() => app.chooseFolder()}>Choose folder…</button>{/if}{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}{#if inDefault}<button onclick={() => app.set({ withDefault: true })}>Include {plural(inDefault, 'PDF')} from Default</button>{/if}</div></div>{/if}
+    {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside PDFs…' : app.nav === 'warranty' && !app.q.trim() && !app.tagFilter.length ? 'No PDF has a warranty date yet. Choose a PDF, then fill in Warranty ends under Product info.' : filtering ? 'No PDFs found' : app.status?.busy && app.folders.some((f) => f.kind === 'folder') ? 'Looking for PDFs…' : 'There are no PDFs in your folders yet.'}</p><div class="row" style="justify-content:center">{#if !filtering && web}<button class="primary" onclick={() => app.chooseFolder()}>Choose folder…</button>{/if}{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}{#if inDefault}<button onclick={() => app.set({ withDefault: true })}>Include {plural(inDefault, 'PDF')} from Default</button>{/if}</div></div>{/if}
 
     {#if items.length && view.key === 'details'}
       <div style="overflow-x:auto;flex:none"><div class="table" role="table" aria-label="PDFs"><div class="tr muted" role="row" style="--in:8px">{#each ['Name', 'Folder', 'Pages', 'Tags'] as h (h)}<b role="columnheader">{h}</b>{/each}</div>{@render tree(groups, lines)}</div></div>
     {:else if items.length}<div class="cards">{@render tree(groups, cards)}</div>{/if}
 
-    {#if marked.length}<section class="col"><h2>Saved pages</h2>
-      {#each marked as s (s.id)}<button data-spot="mark{s.id}" class={['hit big', { dim: s.m.state !== 'ok' }]} onclick={() => app.open(s.m, s.page)}><span class="row"><strong class="grow break">{s.label}</strong><span class="muted">{s.m.name} · Page {s.page}</span></span>{#if s.note}<span class="break" style="white-space:pre-wrap">{s.note}</span>{/if}</button>{/each}
+    {#if marked.length}<section class="col"><h2>Saved pages and highlights</h2>
+      {#each marked as s (s.key)}<button data-spot="mark{s.key}" class={['hit big', { dim: s.m.state !== 'ok' }]} onclick={() => app.open(s.m, s.page)}><span class="row"><strong class="grow break">{#if s.color}<span class="dot {s.color}"></span>{/if}{s.title}</strong><span class="muted">{s.m.name} · Page {s.page}</span></span>{#if s.text}<span class="break" style="white-space:pre-wrap">{s.text}</span>{/if}</button>{/each}
     </section>{/if}
 
-    {#if results.length}<section id="inside" class="col"><h2>Inside manuals</h2>{#if cut}<p class="muted" style="margin:0">There are more. Type more to narrow it down.</p>{/if}
+    {#if results.length}<section id="inside" class="col"><h2>Inside PDFs</h2>{#if cut}<p class="muted" style="margin:0">There are more. Type more to narrow it down.</p>{/if}
       {#each results as r (r.id + '-' + r.page)}<button data-spot="hit{r.id}-{r.page}" class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = { q: app.q.trim(), how: app.how }; app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
     </section>{/if}
   </main>
@@ -247,7 +260,8 @@
     <button role="menuitem" onclick={act((m) => app.open(m.m))}>Open</button>
     <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
-    <details><summary>Set device</summary><div class="row"><BulkDevice items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} ondone={() => (menu = null)} /></div></details>
+    <details><summary>Set device</summary><div class="row"><BulkField items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} ondone={() => (menu = null)} /></div></details>
+    <details><summary>Set brand</summary><div class="row"><BulkField items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} field="brand" ondone={() => (menu = null)} /></div></details>
     {#if menu.ids.length === 1 && menu.m.lost}<button role="menuitem" onclick={act((m) => app.relocate(m.m))}>{web ? 'Choose the folder it’s in…' : menu.m.state === 'missing' ? 'Relocate…' : 'Relocate original…'}</button>{/if}
     {#if menu.m.state === 'offline'}{@const f = app.folders.find((x) => x.id === menu.m.folderId && x.kind === 'folder')}{#if f}<button role="menuitem" onclick={act(() => app.relocateFolder(f))}>Relocate folder…</button>{/if}{/if}
     {#if !web}<button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>{/if}
@@ -292,6 +306,7 @@
   :is(.tiles, .small) .card:has(:global(.corner.on)) .text { padding-right: 42px; } @media (hover: none) { :is(.tiles, .small) .text { padding-right: 42px; } }
   .table { min-width: 620px; } .tr { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 2fr) 70px minmax(0, 4fr); align-items: center; border-bottom: 1px solid var(--line); } .tr > * { min-width: 0; padding: 8px; overflow-wrap: anywhere; } .tr > :first-child { padding-left: var(--in); } .tr.sel { background: var(--sel); } .tr .name { min-width: 0; text-align: left; user-select: none; }
   .table .group, .table .link { padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .keep { color: var(--link); } .dot { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-radius: 3px; }
   .hit { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-align: left; background: var(--card); border-color: var(--line); } #inside { scroll-margin-top: 70px; margin-top: 8px; }
   [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 390px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   [role=menuitem] { text-align: left; border: 0; background: none; } [role=menuitem]:hover:not(:disabled) { background: var(--active); } details { padding: 0 12px; } details .row { padding-bottom: 8px; }

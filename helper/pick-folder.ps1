@@ -34,7 +34,7 @@ public static class Picker {
       owner.Show(); owner.Activate();
       var d = (IFileDialog)new FileOpenDialog();
       uint o; d.GetOptions(out o); d.SetOptions(o | 0x20 | 0x40 | 0x8 | 0x800); // Folders only, real paths only, keep the working folder, must exist.
-      d.SetTitle("Choose a folder of manuals");
+      d.SetTitle("Choose a folder of PDFs");
       int r = d.Show(owner.Handle);
       if (r == unchecked((int)0x800704C7)) return null; // Cancelled.
       Marshal.ThrowExceptionForHR(r);

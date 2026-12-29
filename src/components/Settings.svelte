@@ -7,11 +7,12 @@
   import Field from './Field.svelte';
   import FolderInput from './FolderInput.svelte';
   import Publish from './Publish.svelte';
+  import Suggestions from './Suggestions.svelte';
   import Look from './Look.svelte';
   import TagEditor from './TagEditor.svelte';
   import Jobs from './Jobs.svelte';
   let { section } = $props();
-  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['look', 'Appearance'], ['perf', web ? 'Backup' : 'Performance and backup'], ['phone', 'Phones and other PCs'], ['app', 'Install app']].filter(([k]) => (web ? k !== 'phone' : !viewing || k === 'look'));
+  const SECTIONS = [['folders', 'Folders'], ['tags', 'Tags and icons'], ['suggest', 'Suggested product info'], ['look', 'Appearance'], ['perf', web ? 'Backup' : 'Performance and backup'], ['phone', 'Phones and other PCs'], ['app', 'Install app']].filter(([k]) => (web ? k !== 'phone' : !viewing || k === 'look'));
   const s = $derived(app.settings);
   let path = $state(''), busy = $state(false), adding = $state(null), programs = $state.raw(null), game = $state(''), pin = $state(''), file = $state(), more = $state(), publish = $state(null), quit = $state(false);
 
@@ -32,7 +33,7 @@
   async function restore(e) {
     const f = e.target.files[0]; e.target.value = '';
     if (!f) return;
-    await app.try(async () => { let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('This file isn’t a Personal PDF Library backup.'); } if (web && app.manuals.some((m) => m.tags.length || m.notes)) await app.exportBackup(); const r = await api('POST', '/backup', b); await app.load(); app.say(`Restored ${plural(r.restored, 'manual')}${r.folders ? ` and ${plural(r.folders, 'folder')}` : ''}.`); });
+    await app.try(async () => { let b; try { b = JSON.parse(await f.text()); } catch { throw new Error('This file isn’t a Personal PDF Library backup.'); } if (web && app.manuals.some((m) => m.tags.length || m.notes)) await app.exportBackup(); const r = await api('POST', '/backup', b); await app.load(); app.say(`Restored ${plural(r.restored, 'PDF')}${r.folders ? ` and ${plural(r.folders, 'folder')}` : ''}.`); });
   }
   async function access(patch) { if (await app.set({ ...(pin ? { phonePin: pin } : {}), ...patch })) pin = ''; }
   const noPin = $derived(!s.phonePinSet && !/^\d{6}$/.test(pin));
@@ -53,16 +54,17 @@
         {#if web && f.kind === 'default'}<label title="Whether All PDFs has the PDFs in Default too"><input type="checkbox" checked={app.settings.withDefault} disabled={app.settings.hideDefault} onchange={(e) => app.set({ withDefault: e.target.checked })}> In All PDFs</label><button onclick={() => app.set({ hideDefault: !app.settings.hideDefault })}>{app.settings.hideDefault ? 'Show Default' : 'Hide Default'}</button>{/if}<button onclick={() => (adding = adding === f.id ? null : f.id)} aria-expanded={adding === f.id}>+ Tag</button>{#if web && f.offline && f.kind === 'folder'}<button class="primary" onclick={() => app.reconnect([f])}>{web.remembers ? 'Reconnect' : 'Choose again…'}</button><button onclick={() => app.relocateFolder(f)}>Relocate…</button>{:else if f.copy}{#if f.copy.done}<button onclick={() => app.updateCopy(f)}>Update from folder…</button>{/if}<button onclick={() => dropCopy(f)}>Remove copy</button>{:else if !web || f.kind !== 'default'}<button onclick={() => app.rescan(f)}>Rescan</button>{#if web && !web.remembers && f.kind === 'folder'}<button onclick={() => app.setCopy(f, true)}>Keep a copy</button>{/if}{/if}{#if f.kind === 'default' && !web}<button onclick={() => more.click()}>Add PDFs…</button><input type="file" accept=".pdf,application/pdf" multiple hidden bind:this={more} onchange={(e) => { publish = [...e.target.files]; e.target.value = ''; }}>{/if}{#if !web && f.offline && f.kind === 'folder'}<button class="primary" onclick={() => app.relocateFolder(f)}>Relocate…</button>{/if}{#if f.kind === 'folder'}<button onclick={() => remove(f)}>Remove</button>{/if}
         {#if f.kind === 'default' && publish?.length}<div class="row" style="flex-basis:100%"><span class="grow">Make {publish.length === 1 ? `“${publish[0].name}”` : plural(publish.length, 'PDF')} public? Once you press Commit to website, anyone can see and download {publish.length === 1 ? 'it' : 'them'}, and the project’s history there keeps a copy.</span><button onclick={() => { const p = publish; publish = null; app.addToDefault(p); }}>Add to Default</button><button onclick={() => (publish = null)}>Cancel</button></div>{/if}
         {#if f.kind === 'default' && !web}<Publish />{/if}
-        {#if adding === f.id}<div class="row" style="flex-basis:100%"><span class="muted">Every manual in this folder gets:</span>{#each app.tags.filter((t) => !f.tags.includes(t.id)) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { add: [t.id] })}>+ {t.name}</button>{/each}
+        {#if adding === f.id}<div class="row" style="flex-basis:100%"><span class="muted">Every PDF in this folder gets:</span>{#each app.tags.filter((t) => !f.tags.includes(t.id)) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => change(f, { add: [t.id] })}>+ {t.name}</button>{/each}
           <AddTag onadd={(t) => addNew(f, t)} label="New tag for this folder" placeholder="New tag + Enter" /></div>{/if}
       </section>{/each}
     {:else if section === 'tags'}<TagEditor />
+    {:else if section === 'suggest'}<Suggestions />
     {:else if section === 'look'}
       <h1>Appearance</h1><Look />
       <span class="cap">Preview</span>
       <div class="preview" inert>
         <div class="card" style="position:relative;width:180px;overflow:hidden"><div style="height:200px;display:grid;place-items:center;background:var(--paper);color:#333">Page 1</div><span class="star">★</span><div style="padding:10px;text-align:center"><span class="name">Dishwasher User Guide</span><br><small class="warn">Warranty ends soon</small><br><span class="chip mini" style="background:var(--b1);color:var(--c1)">kitchen</span> <span class="chip mini" style="background:var(--b2);color:var(--c2)">warranty</span></div></div>
-        <div class="col" style="flex:1 1 260px"><input type="search" placeholder="Search manuals…" aria-label="Preview search"><button class="nav" aria-pressed="true">Appliances · 3</button><button class="nav">Car · 1</button><div class="row"><button>Button</button><button style="background:var(--sel);border-color:var(--accent)">Selected</button></div><a href="#/settings/look">A link</a><label><input type="checkbox" checked> A checkbox</label><div class="note">Removed “kitchen” · Undo</div></div>
+        <div class="col" style="flex:1 1 260px"><input type="search" placeholder="Search PDFs…" aria-label="Preview search"><button class="nav" aria-pressed="true">Appliances · 3</button><button class="nav">Car · 1</button><div class="row"><button>Button</button><button style="background:var(--sel);border-color:var(--accent)">Selected</button></div><a href="#/settings/look">A link</a><label><input type="checkbox" checked> A checkbox</label><div class="note">Removed “kitchen” · Undo</div></div>
       </div>
     {:else if section === 'perf'}
       <h1>{web ? 'Backup' : 'Performance and backup'}</h1>
@@ -80,13 +82,13 @@
       <h2 style="margin-top:16px">Tags and backup</h2><AutoBackup />{:else}<span>Your tags, notes and settings are kept only in this browser, on this computer. Clearing the browser’s data for this site deletes them, but never your PDFs. Export a backup now and then, or to move to another computer.</span>{/if}
       <span>Files are matched by their contents, so tags and details follow a renamed or moved PDF. A backup holds everything you typed or chose, but not the PDFs themselves.</span>
       <div class="row">{#if web}<button onclick={() => app.exportBackup()}>Export backup</button>{:else}<a class="button" href="/api/backup" download>Export backup</a>{/if}<button onclick={() => file.click()}>Import backup…</button><input type="file" accept=".json,application/json" hidden bind:this={file} onchange={restore}></div>
-      <span class="muted">Importing puts back the details of every manual in the backup and leaves other manuals alone. {web ? 'What you have now is downloaded first. Folders in the backup then wait under Folders for you to connect them. A backup from the PC app works here too.' : 'What you have now is first saved to data\\backups.'}</span>
+      <span class="muted">Importing puts back the details of every PDF in the backup and leaves other PDFs alone. {web ? 'What you have now is downloaded first. Folders in the backup then wait under Folders for you to connect them. A backup from the PC app works here too.' : 'What you have now is first saved to data\\backups.'}</span>
       {#if web}<label><input type="checkbox" checked={s.pauseHidden} onchange={(e) => app.set({ pauseHidden: e.target.checked })}> Stop reading PDFs while this tab is hidden</label>
       {:else}<h2 style="margin-top:16px">Helper</h2>
       {#if quit}<span>The helper has stopped. You can close this window.</span>{:else}<span class="muted">The helper is the small program behind this page. It sits idle when there is nothing to do.</span><div class="row"><button disabled={app.restarting} onclick={() => app.restart()}>{app.restarting ? 'Restarting…' : 'Restart the helper'}</button><button disabled={app.restarting} onclick={() => app.try(async () => { await api('POST', '/quit'); quit = true; })}>Stop the helper</button></div>{/if}{/if}
     {:else if section === 'phone'}
       <h1>Phones and other PCs</h1>
-      <span>Read your manuals on your phone or another PC in your home. They can look, search and read, but change nothing.</span>
+      <span>Read your PDFs on your phone or another PC in your home. They can look, search and read, but change nothing.</span>
       <form class="row" onsubmit={(e) => { e.preventDefault(); access({}); }}><label>PIN <input type="password" inputmode="numeric" autocomplete="off" pattern="\d{'{6}'}" maxlength="6" placeholder={s.phonePinSet ? '•••••• (set)' : '6 digits'} bind:value={pin} style="width:130px"></label>{#if s.phonePinSet}<button disabled={!/^\d{6}$/.test(pin)}>Change PIN</button>{/if}</form>
       <label><input type="checkbox" checked={s.phoneEnabled} disabled={!s.phoneEnabled && noPin} onchange={(e) => access({ phoneEnabled: e.target.checked })}> Allow other devices on my home network</label>
       {#if app.phone.on}<div class="panel col"><span>On your phone or other PC, open:</span>{#each app.phone.addresses as a (a)}<strong class="break">{a}</strong>{:else}<span class="warn">This laptop isn’t on a network right now.</span>{/each}</div>

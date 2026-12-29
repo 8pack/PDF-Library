@@ -86,6 +86,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
         store.run('UPDATE folders SET path = ?, name = ? WHERE id = ?', next, o.name === path.basename(o.path) ? path.basename(next) || next : o.name, o.id);
         for (const l of store.all('SELECT id, path FROM locations WHERE folder_id = ?', o.id)) if (isInside(l.path, o.path)) store.run('UPDATE OR IGNORE locations SET path = ? WHERE id = ?', path.join(next, path.relative(o.path, l.path)), l.id);
         store.offline.delete(o.id);
+        store.changeSearches((s) => (s.place.folder === o.path ? { ...s, place: { folder: next } } : s));
       }
     });
     emit('library');
@@ -222,8 +223,9 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
 
   async function changeSettings(p) {
     const out = {}, s = store.settings();
-    for (const k of ['theme', 'border', 'view', 'sort']) if (typeof p[k] === 'string') out[k] = p[k].slice(0, 30);
-    for (const k of ['group', 'folders', 'brands', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'paused']) if (typeof p[k] === 'boolean') out[k] = p[k];
+    for (const k of ['theme', 'border', 'view', 'sort', 'pages']) if (typeof p[k] === 'string') out[k] = p[k].slice(0, 30);
+    for (const k of ['group', 'folders', 'brands', 'leftOpen', 'rightOpen', 'darkPages', 'pauseHidden', 'pauseGames', 'paused']) if (typeof p[k] === 'boolean') out[k] = p[k];
+    if (Array.isArray(p.searches)) out.searches = p.searches;
     if (Array.isArray(p.games)) out.games = [...new Set(p.games.map((g) => String(g).trim().slice(0, 120)).filter(Boolean))].slice(0, 200);
     if (p.phonePin !== undefined) {
       if (!/^\d{6}$/.test(String(p.phonePin))) throw fail(400, 'Use exactly 6 digits for the PIN.');

@@ -52,7 +52,7 @@ async function start() {
   const root = await navigator.storage.getDirectory(); // Fails in a private window in some browsers.
   const inbox = 'createWritable' in FileSystemFileHandle.prototype ? await root.getDirectoryHandle('Inbox', { create: true }) : null;
   const [db, defaults] = await Promise.all([openDb(), loadDefaults()]);
-  return createBackend({ db, handles, inbox, defaults, copyFiles: await copyFiles(root), ask, careful, emit: (event, data = {}) => postMessage({ event, data }) });
+  return createBackend({ db, handles, inbox, defaults, copyFiles: await copyFiles(root), ask, careful, online: (url) => fetch(url, { method: 'HEAD' }).then(() => true, () => false), emit: (event, data = {}) => postMessage({ event, data }) });
 }
 
 // The database belongs to one tab at a time. A second tab waits here until the first one is closed.

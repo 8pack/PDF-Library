@@ -5,7 +5,7 @@
   import SavedPages from './SavedPages.svelte';
   import { uploadPicture } from '../lib/upload.js';
   import AddTag from './AddTag.svelte';
-  import BulkDevice from './BulkDevice.svelte';
+  import BulkField from './BulkField.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
   import Field from './Field.svelte';
   import TagIcon from './TagIcon.svelte';
@@ -28,7 +28,8 @@
       <span class="cap">Shared tags</span><div class="row">{#each shared as t (t.id)}<button class="chip" style={tint(t)} onclick={() => app.untag(ids, t.id)}>{t.name} ×</button>{:else}<span class="muted">None</span>{/each}</div>
       <span class="cap">Add to all</span><div class="row">{#each app.tags.filter((t) => !shared.includes(t)) as t (t.id)}<button class="chip" style={tint(t)} onclick={() => app.tag(ids, { add: [t.id] })}>+ {t.name}</button>{/each}</div>
       <AddTag onadd={(t) => app.tagNew(ids, t)} placeholder="New tag + Enter" />
-      <span class="cap">Device for all</span><BulkDevice items={picked} />
+      <span class="cap">Device for all</span><BulkField items={picked} />
+      <span class="cap">Brand for all</span><BulkField items={picked} field="brand" />
       <button onclick={() => app.favourite(ids, true)}>★ Favourite all</button>
       <DefaultButtons items={picked} />
     {/if}
@@ -41,7 +42,7 @@
       {:else if one.state === 'missing'}<span class="warn">This file is missing. Its tags and details are kept, and come back if the file does.</span><span class="break muted">Was at {one.lost ?? one.path}</span>
         <button class="primary" onclick={() => app.relocate(one)}>{web ? 'Choose the folder it’s in…' : 'Relocate…'}</button>
         {#if asking === one.id}<div class="panel col"><span>Remove this record, with its tags, notes and saved pages? This can’t be undone.</span><div class="row"><button onclick={() => forget(one)}>Remove</button><button onclick={() => (asking = null)}>Keep</button></div></div>{:else}<button onclick={() => (asking = one.id)}>Remove from library…</button>{/if}
-      {:else}<a href="#/view/{one.id}">Open manual →</a>{#if one.lost}<span class="break muted">Opens from {one.folder}. The original is no longer at {one.lost}</span><button onclick={() => app.relocate(one)}>{web ? 'Choose the folder it’s in…' : 'Relocate original…'}</button>{/if}{/if}
+      {:else}<a href="#/view/{one.id}">Open PDF →</a>{#if one.lost}<span class="break muted">Opens from {one.folder}. The original is no longer at {one.lost}</span><button onclick={() => app.relocate(one)}>{web ? 'Choose the folder it’s in…' : 'Relocate original…'}</button>{/if}{/if}
       {#if one.problem}<span class="warn">{one.problem === 'password' ? 'This PDF has a password, so it has no thumbnail and can’t be searched. You can still open it.' : 'This PDF couldn’t be read. It may be damaged.'}</span>{/if}
       <button onclick={() => app.favourite([one.id], !one.favourite)}>{one.favourite ? '★ Favourited' : '☆ Add to favourites'}</button>
       <SavedPages manual={one} />
@@ -52,6 +53,7 @@
       <details open><summary>Product info</summary><div class="col">
         {#each INFO as [k, label, placeholder] (k)}{#if one.given?.[k]}<span class="break"><span class="muted">{label}</span><br>{one[k]}</span>{:else}<Field {label} value={one[k]} {placeholder} onsave={(v) => app.update(one.id, { [k]: v })} />{/if}{/each}
         {#if one.given}<span class="muted">Product info that came with this website can’t be changed.</span>{/if}
+        {#if INFO.some(([k]) => !one[k])}<a href="#/settings/suggest">Suggest product info…</a>{/if}
         <Field label="Warranty ends" type="date" value={one.warranty} onsave={(v) => app.update(one.id, { warranty: v })} />
         {#if warranty(one)}<span class="warn">{warranty(one)}</span>{/if}</div></details>
       <details open><summary>Notes</summary><Field label="" aria-label="Notes" rows={4} placeholder="Filter part number, last descaled…" value={one.notes} onsave={(v) => app.update(one.id, { notes: v })} /></details>
@@ -65,7 +67,7 @@
         <span class="muted">Added {when(one.addedAt)}{one.openedAt ? ` · opened ${when(one.openedAt)}` : ''}</span>{#if !web}<button disabled={one.state !== 'ok'} onclick={() => app.reveal(one)}>Show in Explorer</button>
           {#if app.isPublic(one)}<span class="muted">In Default, which goes public when you press Commit to website.</span>{/if}<DefaultButtons items={[one]} />{/if}</div></details>
     {/key}
-  {:else}<span class="muted">Choose a manual to see its details.</span>{/if}
+  {:else}<span class="muted">Choose a PDF to see its details.</span>{/if}
 </aside>
 <style>
   aside { flex: 0 0 290px; height: 100%; overflow: hidden auto; padding: 20px; border-left: 1px solid var(--line); background: var(--page); display: flex; flex-direction: column; gap: 12px; }

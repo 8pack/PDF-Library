@@ -6,21 +6,26 @@ const ids = (v) => (Array.isArray(v) ? v.filter(Number.isInteger) : []);
 /** Each route is [method, pattern, answer({ id, id2, params, body })]. */
 export function libraryRoutes({ store, emit, kick }) {
   const tagIds = (v) => (Array.isArray(v) ? v : []).map((t) => (typeof t === 'string' ? store.ensureTag(t) : t)).filter(Number.isInteger);
-  const manualId = (id) => { if (!store.row(id)) throw fail(404, 'That manual isn’t in the library.'); return id; };
+  const manualId = (id) => { if (!store.row(id)) throw fail(404, 'That PDF isn’t in the library.'); return id; };
   const tell = (id) => { const m = store.manual(id); if (m) emit('manual', m); return m; };
   return { manualId, tagIds, routes: [
     ['GET', /^\/api\/search$/, ({ params }) => store.answerSearch(params)],
     ['PATCH', /^\/api\/manuals\/(\d+)$/, ({ id, body }) => { store.updateManual(manualId(id), body); kick(); return tell(id); }],
-    ['DELETE', /^\/api\/manuals\/(\d+)$/, ({ id }) => { if (!store.forget(id)) throw fail(409, 'Only manuals whose file is missing can be removed.'); emit('library'); }],
+    ['DELETE', /^\/api\/manuals\/(\d+)$/, ({ id }) => { if (!store.forget(id)) throw fail(409, 'Only PDFs whose file is missing can be removed.'); emit('library'); }],
     ['GET', /^\/api\/manuals\/(\d+)\/find$/, ({ id, params }) => store.answerFind(manualId(id), params)],
     ['POST', /^\/api\/manuals\/(\d+)\/saved$/, ({ id, body: b }) => { need(Number.isInteger(b.page) && b.page > 0, 'Which page?'); store.savePage(manualId(id), b.page, b); return tell(id); }],
     ['DELETE', /^\/api\/manuals\/(\d+)\/saved\/(\d+)$/, ({ id, id2 }) => { store.deleteSavedPage(manualId(id), id2); return tell(id); }],
+    ['POST', /^\/api\/manuals\/(\d+)\/highlights$/, ({ id, body: b }) => { need(Number.isInteger(b.page) && b.page > 0 && b.rects?.length, 'Select some text first.'); store.addHighlight(manualId(id), b); return tell(id); }],
+    ['PATCH', /^\/api\/manuals\/(\d+)\/highlights\/(\d+)$/, ({ id, id2, body }) => { store.updateHighlight(manualId(id), id2, body); return tell(id); }],
+    ['DELETE', /^\/api\/manuals\/(\d+)\/highlights\/(\d+)$/, ({ id, id2 }) => { store.deleteHighlight(manualId(id), id2); return tell(id); }],
+    ['GET', /^\/api\/suggestions$/, () => store.suggestions()],
+    ['POST', /^\/api\/suggestions$/, ({ body: b }) => { store.answerSuggestions({ items: (Array.isArray(b.items) ? b.items : []).filter((i) => Number.isInteger(i?.id)), off: ids(b.off), on: ids(b.on) }); emit('library'); }],
     ['POST', /^\/api\/manuals\/bulk$/, ({ body: b }) => {
       const list = ids(b.ids);
       store.tagManuals(list, { add: tagIds(b.add), remove: ids(b.remove) });
       const all = {}; // The same for each of them.
       if (typeof b.favourite === 'boolean') all.favourite = b.favourite;
-      if (typeof b.device === 'string') all.device = b.device.trim();
+      for (const k of ['device', 'brand']) if (typeof b[k] === 'string') all[k] = b[k].trim();
       if (Object.keys(all).length) store.tx(() => { for (const i of list) store.updateManual(i, all); });
       emit('library');
       return { tags: store.tags(), manuals: list.map((i) => store.manual(i)).filter(Boolean) };

@@ -1,5 +1,7 @@
 // All reads and writes of the library's SQLite database. Shared by the helper (Node's SQLite) and the website (SQLite inside the browser).
 import { exact, howFrom, look, pattern, snippet } from './find.js';
+import { cleanSearches } from './searches.js';
+import { suggest } from './suggest.js';
 import { rotated } from './turn.js';
 
 const SOFT_COLORS = 13; // The numbered colours in src/lib/icons.js. Any other colour is kept as #rrggbb.
@@ -7,12 +9,15 @@ export const DEFAULT_SETTINGS = {
   theme: 'system', border: 'auto', view: 'large', sort: 'name', group: false, folders: false, brands: false, // Grouping: group is by device, folders by folder, brands by brand.
   withDefault: false, hideDefault: false, // Website only. PDFs that are only in Default: whether All PDFs has them, and whether they are left out everywhere.
   leftOpen: true, rightOpen: true,
+  pages: 'one', darkPages: false, // The viewer: one page, all of them below each other (scroll), or two side by side.
+  searches: [], // See searches.js.
   pauseHidden: true, pauseGames: true, games: [], paused: false,
   phoneEnabled: false, phonePin: null, // Phones and other PCs.
   autoBackup: true, backupFolder: '', // PC only. Where a second copy of each backup goes.
 };
 // Settings that a backup carries. Network access and where backups go are left out on purpose.
-const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'games'];
+const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pages', 'darkPages', 'searches', 'pauseHidden', 'pauseGames', 'games'];
+export const HIGHLIGHTS = ['yellow', 'green', 'blue', 'pink'];
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS manuals (
@@ -53,6 +58,14 @@ CREATE TABLE IF NOT EXISTS saved_pages (
   id INTEGER PRIMARY KEY, manual_id INTEGER NOT NULL REFERENCES manuals(id) ON DELETE CASCADE,
   page INTEGER NOT NULL, label TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', UNIQUE (manual_id, page)
 );
+-- rects: [[x1, y1, x2, y2], ...] in the PDF's own measure, so they fit at any size and however the page is turned.
+CREATE TABLE IF NOT EXISTS highlights (
+  id INTEGER PRIMARY KEY, manual_id INTEGER NOT NULL REFERENCES manuals(id) ON DELETE CASCADE,
+  page INTEGER NOT NULL, color TEXT NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', rects TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS highlight_manual ON highlights(manual_id);
+-- PDFs that get no more suggestions for their product info.
+CREATE TABLE IF NOT EXISTS unsuggested (manual_id INTEGER PRIMARY KEY REFERENCES manuals(id) ON DELETE CASCADE);
 -- Pages turned by hand, in degrees clockwise. Page 0 is the whole PDF.
 CREATE TABLE IF NOT EXISTS rotations (
   manual_id INTEGER NOT NULL REFERENCES manuals(id) ON DELETE CASCADE,
@@ -88,6 +101,7 @@ const now = () => Date.now();
 export const basename = (p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
 const toBase64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); };
 const fromBase64 = (s) => { try { return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); } catch { return new Uint8Array(); } };
+const cleanRects = (v) => (Array.isArray(v) ? v : []).filter((r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite)).slice(0, 500).map((r) => r.map((n) => Math.round(n * 100) / 100));
 const TEXT_FIELDS = ['brand', 'model', 'device', 'warranty', 'notes'];
 
 /** One search word as a safe FTS5 expression. "E24" also finds "E 24" and "DW-400" also finds "DW400". */
@@ -133,7 +147,7 @@ export class Library {
     return s;
   }
   setSettings(patch) {
-    this.tx(() => { for (const [k, v] of Object.entries(patch)) if (k in DEFAULT_SETTINGS) this.run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, JSON.stringify(v)); });
+    this.tx(() => { for (const [k, v] of Object.entries(patch)) if (k in DEFAULT_SETTINGS) this.run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, JSON.stringify(k === 'searches' ? cleanSearches(v) : v)); });
   }
   publicSettings() { const { phonePin, ...s } = this.settings(); return { ...s, phonePinSet: !!phonePin }; }
 
@@ -157,6 +171,7 @@ export class Library {
     const tags = byManual(this.db.prepare(`SELECT * FROM manual_tags ${where}`).all());
     const saved = byManual(this.db.prepare(`SELECT * FROM saved_pages ${where} ORDER BY page`).all());
     const turned = byManual(this.db.prepare(`SELECT * FROM rotations ${where}`).all());
+    const marks = byManual(this.db.prepare(`SELECT * FROM highlights ${where} ORDER BY page, id`).all());
     const out = [];
     for (const m of this.db.prepare(`SELECT * FROM manuals ${onlyId ? 'WHERE id = ' + Number(onlyId) : ''}`).all()) {
       const l = locs.get(m.id);
@@ -174,6 +189,7 @@ export class Library {
         thumb: { kind: m.thumb_kind, page: m.thumb_page, asset: m.thumb_asset, ready: m.thumb_state === 'done', v: m.hash.slice(0, 8) + '-' + m.thumb_page },
         lastPage: m.last_page, addedAt: m.added_at, openedAt: m.opened_at, problem: m.problem, textState: m.text_state,
         tags: (tags.get(m.id) ?? []).map((t) => t.tag_id), saved: (saved.get(m.id) ?? []).map((s) => ({ id: s.id, page: s.page, label: s.label, note: s.note })),
+        highlights: (marks.get(m.id) ?? []).map(({ manual_id, rects, ...h }) => ({ ...h, rects: JSON.parse(rects) })),
         turned: Object.fromEntries((turned.get(m.id) ?? []).map((r) => [r.page, r.angle])),
       });
     }
@@ -224,12 +240,16 @@ export class Library {
     if (typeof p.name === 'string' && p.name.trim()) {
       const other = this.tagByName(p.name.trim());
       if (other && other.id !== id) throw Object.assign(new Error('Another tag already has that name.'), { status: 409 });
-      this.run('UPDATE tags SET name = ? WHERE id = ?', p.name.trim().slice(0, 60), id);
+      const was = this.get('SELECT name FROM tags WHERE id = ?', id)?.name, name = p.name.trim().slice(0, 60);
+      this.run('UPDATE tags SET name = ? WHERE id = ?', name, id);
+      if (was !== name) this.changeSearches((s) => ({ ...s, tags: s.tags.map((t) => (t === was ? name : t)) }));
     }
     if ((Number.isInteger(p.color) && p.color >= 0 && p.color < SOFT_COLORS) || /^#[0-9a-f]{6}$/i.test(p.color)) this.run('UPDATE tags SET color = ? WHERE id = ?', typeof p.color === 'string' ? p.color.toLowerCase() : p.color, id);
     if (typeof p.icon === 'string') this.run('UPDATE tags SET icon = ?, asset = NULL WHERE id = ?', p.icon.slice(0, 40), id);
     if (Number.isInteger(p.asset)) this.run('UPDATE tags SET asset = ? WHERE id = ?', p.asset, id);
   }
+  /** Saved searches follow a tag or folder that gets another name or place. */
+  changeSearches(fn) { const { searches } = this.settings(); if (searches.length) this.setSettings({ searches: searches.map(fn) }); }
   deleteTag(id) {
     const tag = this.get('SELECT * FROM tags WHERE id = ?', id);
     if (!tag) return null;
@@ -272,6 +292,32 @@ export class Library {
       manualId, page, (typeof label === 'string' ? label.trim().slice(0, 200) : old?.label) || 'Page ' + page, typeof note === 'string' ? note.trim().slice(0, 5000) : old?.note ?? '');
   }
   deleteSavedPage(manualId, id) { this.run('DELETE FROM saved_pages WHERE id = ? AND manual_id = ?', id, manualId); }
+
+  // ---- highlights
+  addHighlight(manualId, { page, color, text, rects, note }) {
+    this.run('INSERT INTO highlights (manual_id, page, color, text, note, rects) VALUES (?, ?, ?, ?, ?, ?)', manualId, page, HIGHLIGHTS.includes(color) ? color : HIGHLIGHTS[0], String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 5000), String(note ?? '').trim().slice(0, 5000), JSON.stringify(cleanRects(rects)));
+  }
+  updateHighlight(manualId, id, { color, note }) {
+    if (HIGHLIGHTS.includes(color)) this.run('UPDATE highlights SET color = ? WHERE id = ? AND manual_id = ?', color, id, manualId);
+    if (typeof note === 'string') this.run('UPDATE highlights SET note = ? WHERE id = ? AND manual_id = ?', note.trim().slice(0, 5000), id, manualId);
+  }
+  deleteHighlight(manualId, id) { this.run('DELETE FROM highlights WHERE id = ? AND manual_id = ?', id, manualId); }
+
+  // ---- suggested product info
+  suggestions() {
+    const text = new Map(), off = new Set(this.all('SELECT manual_id FROM unsuggested').map((r) => r.manual_id)), folder = new Map(this.folders().map((f) => [f.id, f]));
+    for (const r of this.q('SELECT manual_id, substr(text, 1, 4000) text FROM page_text WHERE page <= 3 ORDER BY manual_id, page').iterate()) text.set(r.manual_id, (text.get(r.manual_id) ?? '') + '\n' + r.text);
+    const found = suggest(this.manuals().map((m) => { const f = folder.get(m.folderId); return { id: m.id, name: m.name, brand: m.brand.trim(), model: m.model.trim(), device: m.device.trim(), dir: m.path.replace(/[^\\/]+$/, ''), folders: [f.name, ...m.path.slice(f.path.length + 1).split(/[\\/]/).slice(0, -1)], text: text.get(m.id) ?? '' }; }));
+    return found.filter((s) => !off.has(s.id));
+  }
+  /** items: [{ id, brand, model, device }] with what was accepted. off: ids that shouldn't be suggested again, on: ids that may be again. */
+  answerSuggestions({ items = [], off = [], on = [] }) {
+    this.tx(() => {
+      for (const { id, brand, model, device } of items) this.updateManual(id, { brand, model, device });
+      for (const id of off) this.run('INSERT OR IGNORE INTO unsuggested SELECT id FROM manuals WHERE id = ?', id);
+      for (const id of on) this.run('DELETE FROM unsuggested WHERE manual_id = ?', id);
+    });
+  }
 
   // ---- background work, worked out from the state of each record so it survives a restart
   nextJob(skip = new Set()) {
@@ -402,6 +448,7 @@ export class Library {
         thumb: { kind: m.thumb_kind, page: m.thumb_page, asset: m.thumb_asset }, lastPage: m.last_page, addedAt: m.added_at, openedAt: m.opened_at,
         tags: names(this.all('SELECT tag_id FROM manual_tags WHERE manual_id = ?', m.id)),
         saved: this.all('SELECT page, label, note FROM saved_pages WHERE manual_id = ? ORDER BY page', m.id).map((s) => ({ ...s })),
+        highlights: this.all('SELECT page, color, text, note, rects FROM highlights WHERE manual_id = ? ORDER BY page, id', m.id).map((h) => ({ ...h, rects: JSON.parse(h.rects) })),
         turned: this.turned(m.id),
       };
     });
@@ -439,6 +486,10 @@ export class Library {
         this.tagManuals([id], { add: (m.tags ?? []).map((n) => this.ensureTag(str(n))).filter(Boolean) });
         this.run('DELETE FROM saved_pages WHERE manual_id = ?', id);
         for (const s of m.saved ?? []) if (Number.isInteger(s.page)) this.savePage(id, s.page, { label: str(s.label), note: str(s.note) });
+        if (Array.isArray(m.highlights)) { // Older backups don't say.
+          this.run('DELETE FROM highlights WHERE manual_id = ?', id);
+          for (const h of m.highlights) if (Number.isInteger(h?.page) && h.page > 0 && cleanRects(h.rects).length) this.addHighlight(id, h);
+        }
         if (m.turned && typeof m.turned === 'object') this.setTurned(id, Object.entries(m.turned).reduce((t, [page, by]) => rotated(t, { page: Number(page), by }), {})); // Older backups don't say.
         restored++;
       }
