@@ -18,10 +18,13 @@ export function fitting(tags, width = 205) { let n = 0, used = 0; for (const t o
 /** The second line of a tile. */
 export const about = (m) => [[m.brand, m.model].filter(Boolean).join(' ') || m.device || m.folder, m.pages && `${m.pages} ${m.pages === 1 ? 'page' : 'pages'}`].filter(Boolean).join(' · ');
 const plain = (s) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+/** The words of a saved page. Its name only counts when someone chose one, or every search for "page" would find it. */
+export const savedText = (s) => [s.label === 'Page ' + s.page ? '' : s.label, s.note].filter(Boolean);
 /** What a search looks through besides the pages, one by one. */
-export const fields = (m, tags) => [m.name, m.brand, m.model, m.device, m.notes, ...tags.map((t) => t.name)].filter(Boolean);
-/** how: the options of shared/find.js. With any of them on, the text has to be found as it was typed. */
-export const matcher = (q, how) => { if (exact(how) && q.trim()) { const re = pattern(q, how); return (m, tags) => fields(m, tags).some((f) => has(re, f)); } const words = plain(q).split(/\s+/).filter(Boolean); return (m, tags) => { if (!words.length) return true; const text = plain(fields(m, tags).join(' ')); return words.every((w) => text.includes(w)); }; };
+export const fields = (m, tags) => [m.name, m.brand, m.model, m.device, m.notes, ...tags.map((t) => t.name), ...(m.saved ?? []).flatMap(savedText)].filter(Boolean);
+/** Whether a list of texts has what was searched for. how: the options of shared/find.js. With any of them on, it has to be found as it was typed. */
+export const finder = (q, how) => { if (exact(how) && q.trim()) { const re = pattern(q, how); return (texts) => texts.some((f) => has(re, f)); } const words = plain(q).split(/\s+/).filter(Boolean); return (texts) => { if (!words.length) return true; const text = plain(texts.join(' ')); return words.every((w) => text.includes(w)); }; };
+export const matcher = (q, how) => { const find = finder(q, how); return (m, tags) => find(fields(m, tags)); };
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 export const sorters = { name: (a, b) => collator.compare(a.name, b.name), added: (a, b) => b.addedAt - a.addedAt || collator.compare(a.name, b.name), recent: (a, b) => b.openedAt - a.openedAt || collator.compare(a.name, b.name) };
 /** field: device or brand. */

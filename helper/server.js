@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { ASSET_TYPES, Store } from './store.js';
 import { careful } from './careful.js';
+import { Backups } from './backups.js';
 import { Jobs } from './jobs.js';
 import { Phone, hashPin } from './phone.js';
 import { runningPrograms } from './games.js';
@@ -22,11 +23,12 @@ const GITHUB_LIMIT = 100 * 1024 * 1024; // GitHub refuses larger files.
 const PUBLIC_INFO = ['brand', 'model', 'device'];
 export const cleanPath = (p) => { const s = String(p ?? '').trim().replace(/^"(.*)"$/, '$1').trim(); return s && path.isAbsolute(s) ? path.resolve(s) : null; };
 
-export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), defaultDir = path.join(ROOT, 'default'), port = 4817, phonePort = 4818, oldPort = port, phoneHost, gameCheckMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
+export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), defaultDir = path.join(ROOT, 'default'), port = 4817, phonePort = 4818, oldPort = port, phoneHost, gameCheckMs, backupWaitMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
   const store = new Store(dataDir), clients = new Map();
   store.careful = careful;
   const emit = (event, data = {}) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const res of clients.values()) res.write(msg); };
   const jobs = new Jobs({ store, thumbsDir: path.join(dataDir, 'thumbs'), emit, gameCheckMs });
+  const backups = new Backups({ store, dir: path.join(dataDir, 'backups') });
   const phone = new Phone({ store, jobs, dist, port: phonePort, oldPort, host: phoneHost });
   if (store.settings().pcEnabled) store.setSettings({ phoneEnabled: true });
   store.run("DELETE FROM settings WHERE key = 'pcEnabled'"); // From when other PCs had a switch of their own.
@@ -204,6 +206,20 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     } finally { await out.close().catch(() => {}); await fsp.rm(tmp, { force: true }); }
   }
 
+  async function changeBackups({ on, folder }) {
+    if (typeof folder === 'string' && folder) {
+      const dir = need(cleanPath(folder), 'Choose a folder.');
+      if (!(await reachable(dir, 10000))) throw fail(400, 'That folder can’t be found.');
+      if (isInside(dir, dataDir) || path.relative(dataDir, dir) === '') throw fail(400, 'That folder holds this app’s own data, where backups already are. Choose another one.');
+      if (defaultDir && (isInside(dir, defaultDir) || path.relative(defaultDir, dir) === '')) throw fail(400, 'Everything in Default is meant to be public, and backups hold your notes. Choose another folder.');
+      store.setSettings({ backupFolder: dir });
+    } else if (folder === '') store.setSettings({ backupFolder: '' });
+    if (typeof on === 'boolean') store.setSettings({ autoBackup: on });
+    if (folder || on) await backups.run(new Date(), true);
+    else if (folder === '') backups.error = null;
+    return backups.info();
+  }
+
   async function changeSettings(p) {
     const out = {}, s = store.settings();
     for (const k of ['theme', 'border', 'view', 'sort']) if (typeof p[k] === 'string') out[k] = p[k].slice(0, 30);
@@ -282,6 +298,10 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
       jobs.kick();
       return { restored: r.restored, folders: r.folders.length };
     }],
+    ['GET', /^\/api\/backups$/, () => backups.info()],
+    ['PATCH', /^\/api\/backups$/, async ({ req }) => changeBackups(await readJson(req))],
+    ['POST', /^\/api\/backups\/now$/, async ({ req }) => { await readJson(req); const r = await backups.run(new Date(), true); return { ...await backups.info(), ...r }; }],
+    ['POST', /^\/api\/backups\/show$/, async ({ req }) => { await readJson(req); await fsp.mkdir(backups.dir, { recursive: true }); await explorer(backups.dir, true); }],
     ['POST', /^\/api\/quit$/, () => leave(false)],
     ['POST', /^\/api\/restart$/, async ({ req }) => { await readJson(req); return leave(true); }],
   ];
@@ -329,15 +349,16 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   // A first scan that was cut off by closing the app carries on next time.
   // The Default folder is small and changes with the project, so it is checked every time.
   for (const f of store.all("SELECT id FROM folders WHERE kind = 'default' OR (kind = 'folder' AND scanned_at = 0)")) jobs.scan(f.id).catch((e) => console.error('Scan failed:', e));
+  backups.start(backupWaitMs);
   let closing;
   const close = () => (closing ??= (async () => {
-    jobs.close(); await phone.stop();
+    jobs.close(); await backups.stop(); await phone.stop();
     for (const r of clients.values()) r.end();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
     store.close();
   })());
-  return { server, store, jobs, phone, close, port: server.address().port };
+  return { server, store, jobs, phone, backups, close, port: server.address().port };
 }
 
 /** Shows a file marked in its folder, or opens a folder. */

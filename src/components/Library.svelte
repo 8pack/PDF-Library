@@ -4,7 +4,7 @@
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { asQuery, exact, pattern } from '../../shared/find.js';
   import { careful } from '../lib/careful.js';
-  import { about, fields, fitting, matcher } from '../lib/filter.js';
+  import { about, fields, finder, fitting, matcher, savedText } from '../lib/filter.js';
   import { visible } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
@@ -54,6 +54,8 @@
   const order = $derived(visible(groups, closed).map((m) => m.id));
   const picked = $derived([...app.picked].map((i) => app.byId.get(i)).filter(Boolean));
   const results = $derived(inside.map((r) => ({ ...r, m: app.byId.get(r.id) })).filter((r) => r.m && passes(app, r.m, app.allTags(r.m))));
+  /** Saved pages whose name or note has what was searched for. */
+  const marked = $derived.by(() => { const { q, how } = app.sought; if (!q.trim()) return []; const find = finder(q, how); return app.manuals.filter((m) => m.saved.length && passes(app, m, app.allTags(m))).flatMap((m) => m.saved.filter((s) => find(savedText(s))).map((s) => ({ ...s, m }))).slice(0, 100); });
   const navLabel = $derived(app.nav === 'fav' ? 'Favourites' : app.nav === 'recent' ? 'Recently opened' : (app.folders.find((f) => f.id === app.nav)?.kind === 'default' ? '' : 'Folder: ') + (app.folders.find((f) => f.id === app.nav)?.name ?? ''));
   const filtering = $derived(app.nav !== 'all' || app.q.trim() || app.tagFilter.length);
 
@@ -81,7 +83,7 @@
   $effect(() => { if (app.nav !== 'all' && Number.isInteger(app.nav) && !app.folders.some((f) => f.id === app.nav)) app.nav = 'all'; });
   $effect(() => { if (app.choice.hideDefault && app.nav === app.defaultId) app.nav = 'all'; });
   $effect(() => { const live = app.tagFilter.filter((t) => app.tagById.has(t)); if (live.length !== app.tagFilter.length) app.tagFilter = live; });
-  $effect(() => { app.list = [...new Set([...order, ...results.map((r) => r.m.id)])]; }); // What the viewer's arrows go through.
+  $effect(() => { app.list = [...new Set([...order, ...marked.map((s) => s.m.id), ...results.map((r) => r.m.id)])]; }); // What the viewer's arrows go through.
   // The place in the list is kept as what was in view, since cards out of view only have a guessed height.
   const spots = () => [...main.querySelectorAll('[data-spot]')], from = (el) => el.getBoundingClientRect().top - main.getBoundingClientRect().top;
   function leave() {
@@ -225,6 +227,10 @@
     {#if items.length && view.key === 'details'}
       <div style="overflow-x:auto;flex:none"><div class="table" role="table" aria-label="PDFs"><div class="tr muted" role="row" style="--in:8px">{#each ['Name', 'Folder', 'Pages', 'Tags'] as h (h)}<b role="columnheader">{h}</b>{/each}</div>{@render tree(groups, lines)}</div></div>
     {:else if items.length}<div class="cards">{@render tree(groups, cards)}</div>{/if}
+
+    {#if marked.length}<section class="col"><h2>Saved pages</h2>
+      {#each marked as s (s.id)}<button data-spot="mark{s.id}" class={['hit big', { dim: s.m.state !== 'ok' }]} onclick={() => app.open(s.m, s.page)}><span class="row"><strong class="grow break">{s.label}</strong><span class="muted">{s.m.name} · Page {s.page}</span></span>{#if s.note}<span class="break" style="white-space:pre-wrap">{s.note}</span>{/if}</button>{/each}
+    </section>{/if}
 
     {#if results.length}<section id="inside" class="col"><h2>Inside manuals</h2>{#if cut}<p class="muted" style="margin:0">There are more. Type more to narrow it down.</p>{/if}
       {#each results as r (r.id + '-' + r.page)}<button data-spot="hit{r.id}-{r.page}" class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = { q: app.q.trim(), how: app.how }; app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}

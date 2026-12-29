@@ -14,11 +14,12 @@
   import { calm, chapterAt } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import AddTag from './AddTag.svelte';
+  import PageNote from './PageNote.svelte';
   import PdfPage from './PdfPage.svelte';
   let { id, at } = $props();
   const m = $derived(app.byId.get(id));
   let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state(kept?.zoom ?? (small.current ? 'fit' : 'height')), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(kept?.side ?? (window.innerWidth > 1000 && !small.current)), finding = $state(false);
-  let q = $state(''), found = $state.raw(null), looking = $state(false), label = $state(null);
+  let q = $state(''), found = $state.raw(null), looking = $state(false);
   const hint = app.hint; app.hint = null; // The words that led here from a search inside manuals.
   let how = $state.raw(hint?.how ?? app.findHow), options = $state(); // Match case, whole word and regular expression.
   function setHow(h) { how = app.findHow = h; if (q.trim()) search(); }
@@ -55,14 +56,14 @@
   function turn(n, where = 'top') {
     n = clamp(n);
     if (n === page) return;
-    page = n; label = null; sheet?.scrollTo(where);
+    page = n; noting = null; sheet?.scrollTo(where);
     clearTimeout(saver); saver = setTimeout(keep, 800); // Reopens here next time.
   }
   const zoomBy = (f) => { zoom = Math.min(5, Math.max(0.25, Math.round(scale * f * 20) / 20)); };
   // Turning pages the right way up. The PDF itself stays as it is. Another PC can turn them too, but only for itself.
   let menu = $state.raw(null), mine = $state.raw(null), turner = $state();
   const turned = $derived(mine ?? m?.turned ?? {});
-  function openMenu(e) { const r = e.currentTarget.getBoundingClientRect(); menu = menu ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - 328)), y: r.bottom + 6 }; }
+  function openMenu(e) { const r = e.currentTarget.getBoundingClientRect(); noting = null; menu = menu ? null : { x: Math.max(8, Math.min(r.left, window.innerWidth - 328)), y: r.bottom + 6 }; }
   const rotate = (change) => (viewing ? void (mine = rotated(turned, change)) : app.try(async () => {
     const got = await api('PATCH', '/manuals/' + id, { rotate: change });
     if (!got.turned) throw new Error('This needs a restart first: Settings → Performance and backup → Restart the helper.'); // A helper from before this existed.
@@ -79,8 +80,24 @@
     if (by) contentsBox.scrollBy({ top: by, behavior: calm() });
   });
 
-  async function save(e) { e.preventDefault(); await app.try(async () => app.patch(await api('POST', `/manuals/${id}/saved`, { page, label }))); label = null; }
-  async function unsave(s) { await app.try(async () => { app.patch(await api('DELETE', `/manuals/${id}/saved/${s.id}`)); app.say(`Removed “${s.label}”`, () => app.try(async () => app.patch(await api('POST', `/manuals/${id}/saved`, { page: s.page, label: s.label })))); }); }
+  // Saving a page takes one press. Its name and a note can then be typed, and save themselves.
+  let noting = $state.raw(null), marker = $state(); // noting: { page, x, y } while that is open.
+  const noted = $derived(noting && m?.saved.find((s) => s.page === noting.page));
+  let writing = Promise.resolve(); // What was typed last goes out before the page is removed, so that Undo brings it back.
+  const put = (change) => (writing = send(change));
+  const send = async (change) => { const got = await api('POST', `/manuals/${id}/saved`, change); if ('note' in change && got.saved.find((s) => s.page === change.page)?.note === undefined) throw new Error('Page notes need a restart first: Settings → Performance and backup → Restart the helper.'); app.patch(got); return got; }; // A helper from before notes existed.
+  async function mark() {
+    if (viewing || !pdf) return;
+    if (noting) { noting = null; return; }
+    const at = page, r = marker.getBoundingClientRect();
+    menu = null;
+    if (!m.saved.some((s) => s.page === at) && !(await app.try(() => put({ page: at, label: heading ?? 'Page ' + at })))) return;
+    if (at !== page) return;
+    noting = { page: at, x: Math.max(8, Math.min(r.left, window.innerWidth - 328)), y: r.bottom + 6 };
+  }
+  function edit(s) { visit(s.page); noting = null; mark(); }
+  const shut = () => { noting = null; marker?.focus(); };
+  async function unsave(was) { await tick(); await writing.catch(() => {}); const s = m?.saved.find((x) => x.id === was.id) ?? was; await app.try(async () => { app.patch(await api('DELETE', `/manuals/${id}/saved/${s.id}`)); app.say(`Removed “${s.label}”`, () => app.try(async () => app.patch(await api('POST', `/manuals/${id}/saved`, { page: s.page, label: s.label, note: s.note })))); }); }
 
   let run = 0;
   async function search() {
@@ -117,19 +134,21 @@
     if (across) { e.preventDefault(); if (!sheet?.pan(across) && !e.repeat) hop(across > 0 ? after : before); return; }
     if (along) { e.preventDefault(); sheet?.line(along, e.repeat); return; }
     const to = { PageDown: page + 1, PageUp: page - 1, Home: 1, End: total }[e.key];
-    if (to !== undefined) { e.preventDefault(); turn(to); } else if (e.key === '/') { e.preventDefault(); find(); } else if (e.key === 'Escape') { if (menu) { menu = null; turner.focus(); } else go('#/'); }
+    if (to !== undefined) { e.preventDefault(); turn(to); } else if (e.key === '/') { e.preventDefault(); find(); } else if (e.key === 'Escape') { if (noting) shut(); else if (menu) { menu = null; turner.focus(); } else go('#/'); }
+    else if (e.key.toLowerCase() === 'b' && !e.repeat) { e.preventDefault(); mark(); }
   }
 </script>
-<svelte:window onkeydown={keys} onresize={() => (menu = null)} onpointerdown={(e) => { if (menu && !e.target.closest('.viewer > header')) menu = null; }} />
+<svelte:window onkeydown={keys} onresize={() => { menu = null; if (!small.current) noting = null; }} onpointerdown={(e) => { if (noting && !e.target.closest('.noting, .marker')) noting = null; if (menu && !e.target.closest('.viewer > header')) menu = null; }} />
 {#snippet pager()}<button onclick={() => turn(page - 1)} disabled={page <= 1} aria-label="Previous page">‹</button>
-    <label>Page <input type="number" min="1" max={total} value={page} onchange={(e) => { turn(Number(e.target.value)); e.target.value = page; }} style="width:76px"> / {total}</label>
+    <label>Page <input type="number" min="1" max={total} value={page} onchange={(e) => { turn(Number(e.target.value)); e.target.value = page; }} style="width:{small.current ? 62 : 76}px"> / {total}</label>
     <button onclick={() => turn(page + 1)} disabled={page >= total} aria-label="Next page">›</button>{/snippet}
 {#snippet zoomer()}<button onclick={() => zoomBy(1 / 1.2)} aria-label="Zoom out">−</button><span class="muted size" title="Zoom">{Math.round(scale * 100)}%</span><button onclick={() => zoomBy(1.2)} aria-label="Zoom in">+</button>{/snippet}
 {#snippet fits()}<button class="fit" onclick={() => (zoom = 'fit')} aria-pressed={zoom === 'fit'}>Fit width</button><button class="fit" onclick={() => (zoom = 'height')} aria-pressed={zoom === 'height'}>Fit height</button>{/snippet}
 {#snippet turning()}{#each [['This page', page], ['Whole PDF', 0]] as [what, n] (what)}<span>{small.current ? 'Rotate ' + (n ? 'this page' : 'whole PDF') : what}</span>{#each [['left', -90], ['right', 90]] as [way, by] (way)}<button onclick={() => rotate({ page: n, by })} aria-label="{what}: 90° {way}" title="90° {way}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={by < 0 ? 'transform:scaleX(-1)' : ''}><path d="M20 4v6h-6M19.5 10A8 8 0 1 0 20 14" /></svg>90°</button>{/each}<button onclick={() => rotate({ page: n, by: 180 })} aria-label="{what}: 180°">180°</button>{/each}
       <button class="all" disabled={!Object.keys(turned).length} onclick={() => rotate({ reset: true })}>Undo all rotation</button>
       <span class="all muted">{viewing ? 'Lasts until you close this PDF.' : 'Remembered for next time. The PDF file isn’t changed.'}</span>{/snippet}
-{#snippet finder()}<div class="findbox"><input type="search" bind:this={box} bind:value={q} oninput={() => { if (!q) { found = null; run++; } }} onkeydown={findKey} aria-label="Find in document" aria-invalid={!!found?.wrong} placeholder="Find + Enter" style="width:{small.current ? '100%' : '240px'}"><FindOptions bind:this={options} {how} onchange={setHow} />{#if !small.current || found?.wrong}{@render outcome()}{/if}</div>{#if small.current && !found?.wrong}{@render outcome()}{/if}{/snippet}
+{#snippet markBtn()}{#if !viewing}<button class={['marker', { tool: small.current, on: savedHere }]} bind:this={marker} onclick={mark} disabled={!pdf} aria-label={savedHere ? 'Name and note of this saved page' : 'Save this page'} title="{savedHere ? 'Name and note of this page' : 'Save this page'} (B)" aria-expanded={!!noting}><svg width="20" height="20" viewBox="0 0 24 24" fill={savedHere ? 'currentColor' : 'none'} stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4.5L6 20z" /></svg></button>{/if}{/snippet}
+{#snippet finder()}<div class="findbox"><input type="search" bind:this={box} bind:value={q} oninput={() => { if (!q) { found = null; run++; } }} onkeydown={findKey} aria-label="Find in document" aria-invalid={!!found?.wrong} placeholder="Find + Enter" style="width:{small.current ? '100%' : '220px'}"><FindOptions bind:this={options} {how} onchange={setHow} />{#if !small.current || found?.wrong}{@render outcome()}{/if}</div>{#if small.current && !found?.wrong}{@render outcome()}{/if}{/snippet}
 {#snippet outcome()}{#if looking || found}<div class={['outcome', { over: !small.current || found?.wrong }]}><span class={found?.wrong && !looking ? 'warn' : 'muted'} role="status">{looking ? 'Looking…' : found.wrong ?? (found.hits.length ? plural(found.hits.length, 'page') : 'No results')}</span>
     {#if !found?.wrong}<button onclick={() => step(-1)} disabled={!found?.hits.length} aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button><button onclick={() => step(1)} disabled={!found?.hits.length} aria-label="Next match" title="Next match (Enter)">↓</button>{/if}
     {#if !small.current}<button onclick={unfind} aria-label="Close find" title="Close (Esc)">×</button>{/if}</div>{/if}{/snippet}
@@ -148,18 +167,18 @@
     {:else}
       <a href="#/">← Library</a><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>
       <strong class="grow name">{m?.name ?? ''}</strong>
-      {@render pager()}{@render zoomer()}{@render fits()}
+      {@render pager()}{@render markBtn()}{@render zoomer()}{@render fits()}
       <button bind:this={turner} onclick={openMenu} disabled={!pdf} aria-expanded={!!menu}>Rotate</button>
       {#if menu}<div class="turn float" role="group" aria-label="Rotate" style="left:{menu.x}px;top:{menu.y}px">{@render turning()}</div>{/if}
       {@render finder()}
     {/if}
+    {#if noted}{#key noted.id}<PageNote saved={noted} sheet={small.current} style={small.current ? '' : `left:${noting.x}px;top:${noting.y}px`} onsave={(change) => app.try(() => put(change))} onremove={() => { const s = noted; noting = null; unsave(s); }} onclose={shut} />{/key}{/if}
   </header>
   <div class="body">
     {#if side}<nav bind:this={contentsBox}>
       <span class="cap">Saved pages</span>
-      {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow" aria-pressed={s.page === page} onclick={() => visit(s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button>{#if !viewing}<button class="plain" aria-label="Remove {s.label}" onclick={() => unsave(s)}>×</button>{/if}</div>{/each}
-      {#if label !== null}<form class="col" onsubmit={save}><!-- svelte-ignore a11y_autofocus --><input autofocus aria-label="Name for this page" bind:value={label} maxlength="200"><div class="row"><button class="primary">Save</button><button type="button" onclick={() => (label = null)}>Cancel</button></div></form>
-      {:else if pdf && !savedHere && !viewing}<button onclick={() => (label = heading ?? 'Page ' + page)}>+ Save this page</button>{/if}
+      {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow saved" aria-pressed={s.page === page} onclick={() => visit(s.page)}><span class="grow break">{s.label}{#if s.note}<br><small class="muted note-text">{s.note}</small>{/if}</span><span class="muted">p. {s.page}</span></button>{#if !viewing}<button class="plain small" aria-label="Edit {s.label}" title="Name and note" onclick={() => edit(s)}>✎</button><button class="plain small" aria-label="Remove {s.label}" title="Remove" onclick={() => unsave(s)}>×</button>{/if}</div>{/each}
+      {#if pdf && !savedHere && !viewing}<button onclick={() => { if (small.current) side = false; mark(); }}>+ Save this page</button>{/if}
       {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class={['nav item', { above: chapter.above.has(i) }]} aria-current={i === chapter.at ? 'location' : undefined} style="padding-left:{12 + o.depth * 14}px" onclick={() => { chosen = i; visit(o.page); }}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
     <div class="stage">
@@ -178,13 +197,15 @@
       {#if !viewing}<span class="muted">Reopens at your last page.</span>{/if}
     </aside>{/if}
   </div>
-  {#if small.current}<footer><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button><span class="grow"></span>{@render pager()}</footer>{/if}
+  {#if small.current}<footer><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>{@render markBtn()}<span class="grow"></span>{@render pager()}</footer>{/if}
 </div>
 <style>
   .viewer { height: 100%; display: flex; flex-direction: column; }
   header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); } header .name { min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .body { flex: 1; min-height: 0; display: flex; }
   nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { gap: 12px; } nav > :global(*) { flex-shrink: 0; } .above { color: var(--link); } .item { min-height: 30px; padding-block: 5px; line-height: 1.3; } /* Long lists scroll instead of squeezing their lines together. */
+  .saved { padding-block: 6px; } .note-text { white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; } .small { padding: 0 7px; }
+  .marker { display: grid; place-items: center; width: 36px; padding: 0; } header label, footer label { white-space: nowrap; } .marker.on { color: var(--star); }
   .size { min-width: 40px; text-align: center; } .fit[aria-pressed=true] { background: var(--active); border-color: var(--accent); }
   .turn.float { position: fixed; z-index: 21; width: 320px; padding: 12px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   .turn { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; } .turn button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; padding: 0 9px; } .turn .all { grid-column: 1 / -1; }

@@ -3,6 +3,7 @@
   import { install } from '../lib/install.svelte.js';
   import { tint } from '../lib/icons.js';
   import AddTag from './AddTag.svelte';
+  import AutoBackup from './AutoBackup.svelte';
   import Field from './Field.svelte';
   import FolderInput from './FolderInput.svelte';
   import Publish from './Publish.svelte';
@@ -76,7 +77,7 @@
           {#if programs}<select aria-label="Running programs" onchange={(e) => { if (e.target.value) setGames([...s.games, e.target.value]); e.target.value = ''; }}><option value="">Running now…</option>{#each programs as p (p)}<option>{p}</option>{/each}</select>{:else}<button type="button" onclick={loadPrograms}>Pick from running programs</button>{/if}</form>
         <span class="muted">Your open programs are only checked while there is background work to do.</span></div>{/if}
       <div><button onclick={() => app.set({ paused: !s.paused })} aria-pressed={s.paused}>{s.paused ? 'Resume background work' : 'Pause background work now'}</button></div>
-      <h2 style="margin-top:16px">Tags and backup</h2>{:else}<span>Your tags, notes and settings are kept only in this browser, on this computer. Clearing the browser’s data for this site deletes them, but never your PDFs. Export a backup now and then, or to move to another computer.</span>{/if}
+      <h2 style="margin-top:16px">Tags and backup</h2><AutoBackup />{:else}<span>Your tags, notes and settings are kept only in this browser, on this computer. Clearing the browser’s data for this site deletes them, but never your PDFs. Export a backup now and then, or to move to another computer.</span>{/if}
       <span>Files are matched by their contents, so tags and details follow a renamed or moved PDF. A backup holds everything you typed or chose, but not the PDFs themselves.</span>
       <div class="row">{#if web}<button onclick={() => app.exportBackup()}>Export backup</button>{:else}<a class="button" href="/api/backup" download>Export backup</a>{/if}<button onclick={() => file.click()}>Import backup…</button><input type="file" accept=".json,application/json" hidden bind:this={file} onchange={restore}></div>
       <span class="muted">Importing puts back the details of every manual in the backup and leaves other manuals alone. {web ? 'What you have now is downloaded first. Folders in the backup then wait under Folders for you to connect them. A backup from the PC app works here too.' : 'What you have now is first saved to data\\backups.'}</span>

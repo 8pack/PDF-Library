@@ -9,8 +9,9 @@ export const DEFAULT_SETTINGS = {
   leftOpen: true, rightOpen: true,
   pauseHidden: true, pauseGames: true, games: [], paused: false,
   phoneEnabled: false, phonePin: null, // Phones and other PCs.
+  autoBackup: true, backupFolder: '', // PC only. Where a second copy of each backup goes.
 };
-// Settings that a backup carries. Network access is left out on purpose.
+// Settings that a backup carries. Network access and where backups go are left out on purpose.
 const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pauseHidden', 'pauseGames', 'games'];
 
 export const SCHEMA = `
@@ -50,7 +51,7 @@ CREATE TABLE IF NOT EXISTS folder_tags (
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS saved_pages (
   id INTEGER PRIMARY KEY, manual_id INTEGER NOT NULL REFERENCES manuals(id) ON DELETE CASCADE,
-  page INTEGER NOT NULL, label TEXT NOT NULL, UNIQUE (manual_id, page)
+  page INTEGER NOT NULL, label TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', UNIQUE (manual_id, page)
 );
 -- Pages turned by hand, in degrees clockwise. Page 0 is the whole PDF.
 CREATE TABLE IF NOT EXISTS rotations (
@@ -105,6 +106,7 @@ export class Library {
   constructor(db) {
     this.db = db;
     this.db.exec(SCHEMA);
+    if (!this.db.prepare("SELECT name FROM pragma_table_info('saved_pages') WHERE name = 'note'").all().length) this.db.exec("ALTER TABLE saved_pages ADD COLUMN note TEXT NOT NULL DEFAULT ''"); // From before saved pages had notes.
     this.cache = new Map();
     /** Folder ids whose root can't be reached right now, such as an unplugged drive. */
     this.offline = new Set();
@@ -171,7 +173,7 @@ export class Library {
         pages: m.pages, brand: m.brand, model: m.model, device: m.device, warranty: m.warranty, notes: m.notes, favourite: !!m.favourite,
         thumb: { kind: m.thumb_kind, page: m.thumb_page, asset: m.thumb_asset, ready: m.thumb_state === 'done', v: m.hash.slice(0, 8) + '-' + m.thumb_page },
         lastPage: m.last_page, addedAt: m.added_at, openedAt: m.opened_at, problem: m.problem, textState: m.text_state,
-        tags: (tags.get(m.id) ?? []).map((t) => t.tag_id), saved: (saved.get(m.id) ?? []).map((s) => ({ id: s.id, page: s.page, label: s.label })),
+        tags: (tags.get(m.id) ?? []).map((t) => t.tag_id), saved: (saved.get(m.id) ?? []).map((s) => ({ id: s.id, page: s.page, label: s.label, note: s.note })),
         turned: Object.fromEntries((turned.get(m.id) ?? []).map((r) => [r.page, r.angle])),
       });
     }
@@ -263,8 +265,11 @@ export class Library {
   asset(id) { return this.get('SELECT * FROM assets WHERE id = ?', id); }
 
   // ---- saved pages
-  savePage(manualId, page, label) {
-    this.run('INSERT INTO saved_pages (manual_id, page, label) VALUES (?, ?, ?) ON CONFLICT(manual_id, page) DO UPDATE SET label = excluded.label', manualId, page, String(label).trim().slice(0, 200) || 'Page ' + page);
+  /** Saves a page, or changes one that is saved already. What isn't given stays as it is. */
+  savePage(manualId, page, { label, note } = {}) {
+    const old = this.get('SELECT label, note FROM saved_pages WHERE manual_id = ? AND page = ?', manualId, page);
+    this.run('INSERT INTO saved_pages (manual_id, page, label, note) VALUES (?, ?, ?, ?) ON CONFLICT(manual_id, page) DO UPDATE SET label = excluded.label, note = excluded.note',
+      manualId, page, (typeof label === 'string' ? label.trim().slice(0, 200) : old?.label) || 'Page ' + page, typeof note === 'string' ? note.trim().slice(0, 5000) : old?.note ?? '');
   }
   deleteSavedPage(manualId, id) { this.run('DELETE FROM saved_pages WHERE id = ? AND manual_id = ?', id, manualId); }
 
@@ -396,7 +401,7 @@ export class Library {
         hash: m.hash, name: m.name, brand: m.brand, model: m.model, device: m.device, warranty: m.warranty, notes: m.notes, favourite: !!m.favourite,
         thumb: { kind: m.thumb_kind, page: m.thumb_page, asset: m.thumb_asset }, lastPage: m.last_page, addedAt: m.added_at, openedAt: m.opened_at,
         tags: names(this.all('SELECT tag_id FROM manual_tags WHERE manual_id = ?', m.id)),
-        saved: this.all('SELECT page, label FROM saved_pages WHERE manual_id = ? ORDER BY page', m.id).map((s) => ({ ...s })),
+        saved: this.all('SELECT page, label, note FROM saved_pages WHERE manual_id = ? ORDER BY page', m.id).map((s) => ({ ...s })),
         turned: this.turned(m.id),
       };
     });
@@ -433,7 +438,7 @@ export class Library {
         this.run('DELETE FROM manual_tags WHERE manual_id = ?', id);
         this.tagManuals([id], { add: (m.tags ?? []).map((n) => this.ensureTag(str(n))).filter(Boolean) });
         this.run('DELETE FROM saved_pages WHERE manual_id = ?', id);
-        for (const s of m.saved ?? []) if (Number.isInteger(s.page)) this.savePage(id, s.page, str(s.label));
+        for (const s of m.saved ?? []) if (Number.isInteger(s.page)) this.savePage(id, s.page, { label: str(s.label), note: str(s.note) });
         if (m.turned && typeof m.turned === 'object') this.setTurned(id, Object.entries(m.turned).reduce((t, [page, by]) => rotated(t, { page: Number(page), by }), {})); // Older backups don't say.
         restored++;
       }

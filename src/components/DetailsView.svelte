@@ -1,8 +1,9 @@
 <script>
   // The details panel on another PC: everything can be read, nothing changed.
-  import { app, openAt, plural, web } from '../lib/state.svelte.js';
+  import { app, plural, web } from '../lib/state.svelte.js';
   import { tint } from '../lib/icons.js';
   import { warranty } from '../lib/filter.js';
+  import SavedPages from './SavedPages.svelte';
   let { picked } = $props();
   const one = $derived(picked[0] ?? app.byId.get(app.sel)), tags = $derived(one ? app.allTags(one) : []);
   const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -16,7 +17,7 @@
     {:else}<a href="#/view/{one.id}">Open manual →</a>{/if}
     {#if one.problem}<span class="warn">{one.problem === 'password' ? 'This PDF has a password, so it can’t be searched. You can still open it.' : 'This PDF couldn’t be read. It may be damaged.'}</span>{/if}
     {#if one.favourite}<span>★ Favourited</span>{/if}
-    {#if one.saved.length}<span class="cap">Saved pages</span><div class="col" style="gap:4px">{#each one.saved as s (s.id)}<button class="nav" disabled={one.state !== 'ok'} onclick={() => openAt(one.id, s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button>{/each}</div>{/if}
+    <SavedPages manual={one} />
     {#if tags.length}<span class="cap">Tags</span><div class="row">{#each tags as t (t.id)}<span class="chip mini" style={tint(t)}>{t.name}</span>{/each}</div>{/if}
     {#if info.length}<span class="cap">Product info</span>{#each info as [k, v] (k)}<span class="break"><span class="muted">{k}:</span> {v}</span>{/each}{/if}
     {#if warranty(one)}<span class="warn">{warranty(one)}</span>{/if}

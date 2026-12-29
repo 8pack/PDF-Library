@@ -53,11 +53,11 @@ test('a newer edition in the same place keeps its tags, notes and saved pages', 
   await x.add();
   const m = await x.find('Router');
   await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['network'] });
-  await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Reset' });
+  await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Reset', note: 'Hold for 10 s' });
   fs.writeFileSync(f, makePdf(['Router second edition covers firmware updates', 'b', 'c'])); fs.utimesSync(f, new Date(), new Date(Date.now() + 5000));
   await x.rescan();
   const n = await x.find('Router');
-  assert.deepEqual([n.id, n.pages, n.tags.length, n.saved[0].label], [m.id, 3, 1, 'Reset']);
+  assert.deepEqual([n.id, n.pages, n.tags.length, n.saved[0].label, n.saved[0].note], [m.id, 3, 1, 'Reset', 'Hold for 10 s']);
   assert.equal((await x.api('GET', '/search?q=firmware')).length, 1);
   assert.equal((await x.api('GET', '/search?q=first')).length, 0, 'text of the old edition is gone');
 });
@@ -195,7 +195,7 @@ test('a backup restores everything into an empty library', async (t) => {
   const { id: asset } = await (await fetch(x.url + '/api/assets', { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: Buffer.from('89504e470d0a1a0a', 'hex') })).json();
   await x.api('POST', '/manuals/bulk', { ids: [m.id], add: ['descale'], favourite: true });
   await x.api('PATCH', '/manuals/' + m.id, { notes: 'Descaled in May', brand: 'Acme', model: 'K-1', device: 'Kettle', warranty: '2028-01-01', lastPage: 2, thumb: { kind: 'image', asset } });
-  await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Descaling' });
+  await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Descaling', note: 'Use citric acid' });
   await x.api('PATCH', '/manuals/' + m.id, { rotate: { page: 0, by: 90 } });
   assert.deepEqual((await x.api('PATCH', '/manuals/' + m.id, { rotate: { page: 2, by: 180 } })).turned, { 0: 90, 2: 180 });
   await x.api('PATCH', '/settings', { theme: 'forest', games: ['game.exe'], phonePin: '123456' });
@@ -205,7 +205,7 @@ test('a backup restores everything into an empty library', async (t) => {
   assert.deepEqual(await y.api('POST', '/backup', backup), { restored: 1, folders: 1 });
   await y.idle();
   const l = await y.lib(), n = l.manuals[0], names = (ids) => ids.map((i) => l.tags.find((k) => k.id === i).name);
-  assert.deepEqual([n.name, n.notes, n.brand, n.model, n.device, n.warranty, n.favourite, n.lastPage, n.saved[0].label, n.thumb.kind, n.turned], ['Kettle', 'Descaled in May', 'Acme', 'K-1', 'Kettle', '2028-01-01', true, 2, 'Descaling', 'image', { 0: 90, 2: 180 }]);
+  assert.deepEqual([n.name, n.notes, n.brand, n.model, n.device, n.warranty, n.favourite, n.lastPage, n.saved[0].label, n.saved[0].note, n.thumb.kind, n.turned], ['Kettle', 'Descaled in May', 'Acme', 'K-1', 'Kettle', '2028-01-01', true, 2, 'Descaling', 'Use citric acid', 'image', { 0: 90, 2: 180 }]);
   assert.deepEqual([names(n.tags), names(l.folders[0].tags), l.settings.theme, l.settings.games], [['descale'], ['kitchen'], 'forest', ['game.exe']]);
   assert.equal((await fetch(`${y.url}/api/assets/${n.thumb.asset}`)).headers.get('content-type'), 'image/png');
   await assert.rejects(y.api('POST', '/backup', { app: 'other' }), { status: 400 });
@@ -247,4 +247,23 @@ test('a missing PDF can be relocated, in the library, outside it and in Default'
   const gone = await x.find('Only'); assert.deepEqual([gone.state, gone.lost], ['missing', path.join(def, 'Only.pdf')]);
   assert.equal((await go(Only, path.join(out, 'Else.pdf'))).copied, true); await x.idle();
   const only = await x.find('Only'); assert.deepEqual([only.state, only.notes, only.lost], ['ok', 'mine', null]); assert.ok(fs.existsSync(path.join(out, 'Else.pdf')) && fs.existsSync(path.join(def, 'Only.pdf')));
+});
+
+test('a saved page keeps its name when only the note changes, and the other way round', async (t) => {
+  const x = await setup(t); x.put('A.pdf', pdf('A')); await x.add();
+  const m = await x.find('A'), save = async (b) => { const [{ page, label, note }] = (await x.api('POST', `/manuals/${m.id}/saved`, b)).saved; return [page, label, note]; };
+  assert.deepEqual(await save({ page: 2 }), [2, 'Page 2', '']);
+  assert.deepEqual(await save({ page: 2, label: 'Torque' }), [2, 'Torque', '']);
+  assert.deepEqual(await save({ page: 2, note: ' 25 Nm\nlong bolts ' }), [2, 'Torque', '25 Nm\nlong bolts']);
+  assert.deepEqual(await save({ page: 2, label: '  ' }), [2, 'Page 2', '25 Nm\nlong bolts']);
+  assert.deepEqual(await save({ page: 2, note: '' }), [2, 'Page 2', '']);
+});
+
+test('a library from before saved pages had notes gets room for them and loses nothing', async (t) => {
+  const x = await setup(t); x.put('A.pdf', pdf('A')); await x.add();
+  const m = await x.find('A'); await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, label: 'Old one' });
+  x.h.store.db.exec('ALTER TABLE saved_pages DROP COLUMN note');
+  await x.restart();
+  assert.deepEqual((await x.find('A')).saved.map((s) => [s.page, s.label, s.note]), [[2, 'Old one', '']]);
+  assert.equal((await x.api('POST', `/manuals/${m.id}/saved`, { page: 2, note: 'New' })).saved[0].note, 'New');
 });

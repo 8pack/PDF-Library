@@ -1,7 +1,8 @@
 <script>
-  import { api, app, openAt, plural, web } from '../lib/state.svelte.js';
+  import { api, app, plural, web } from '../lib/state.svelte.js';
   import { tint } from '../lib/icons.js';
   import { warranty } from '../lib/filter.js';
+  import SavedPages from './SavedPages.svelte';
   import { uploadPicture } from '../lib/upload.js';
   import AddTag from './AddTag.svelte';
   import BulkDevice from './BulkDevice.svelte';
@@ -43,7 +44,7 @@
       {:else}<a href="#/view/{one.id}">Open manual →</a>{#if one.lost}<span class="break muted">Opens from {one.folder}. The original is no longer at {one.lost}</span><button onclick={() => app.relocate(one)}>{web ? 'Choose the folder it’s in…' : 'Relocate original…'}</button>{/if}{/if}
       {#if one.problem}<span class="warn">{one.problem === 'password' ? 'This PDF has a password, so it has no thumbnail and can’t be searched. You can still open it.' : 'This PDF couldn’t be read. It may be damaged.'}</span>{/if}
       <button onclick={() => app.favourite([one.id], !one.favourite)}>{one.favourite ? '★ Favourited' : '☆ Add to favourites'}</button>
-      {#if one.saved.length}<span class="cap">Saved pages</span><div class="col" style="gap:4px">{#each one.saved as s (s.id)}<button class="nav" disabled={one.state !== 'ok'} onclick={() => openAt(one.id, s.page)}><span class="grow break">{s.label}</span><span class="muted">p. {s.page}</span></button>{/each}</div>{/if}
+      <SavedPages manual={one} />
       <span class="cap">Tags</span><div class="row">{#each own as t (t.id)}<button class="chip" style={tint(t)} title="Remove {t.name}" onclick={() => app.untag([one.id], t.id)}>{t.name} ×</button>{/each}</div>
       <AddTag onadd={(t) => app.tagNew([one.id], t)} />
       {#if fromFolder.length}<span class="cap">From folder</span><div class="row">{#each fromFolder as t (t.id)}<span class="chip mini" style={tint(t)}>{t.name}</span>{/each}</div>{/if}

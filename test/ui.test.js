@@ -1,10 +1,11 @@
 // The parts of the page that can be checked without a browser: page sizes, arrow steps, tag colours and choosing a folder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PLAIN } from '../shared/find.js';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { chapterAt, edges, fitScale, linkBox, nextStop, swipe } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
-import { about, fitting, shows } from '../src/lib/filter.js';
+import { about, fitting, matcher, shows } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
 import { findIcons } from '../src/lib/icons.js';
 import { groupByFolder, nest, visible } from '../src/lib/folders.js';
@@ -120,6 +121,10 @@ test('icons are found by name or by other words', () => {
   assert.ok(names('kitchen app').includes('Microwave')); assert.deepEqual(names('zzz'), []); assert.equal(names(' ').length, ICON_SET.length); assert.equal(names('')[0], 'None');
   assert.equal(new Set(ICON_SET.map((i) => i.name)).size, ICON_SET.length);
   for (const i of ICON_SET) assert.match(i.d, /^M[\d\sMLHVCSQAZmlhvcsqaz.-]+$/, i.name);
+});
+test('searching the list finds saved pages by a chosen name or a note', () => {
+  const m = { name: 'Car', saved: [{ page: 4, label: 'Page 4', note: '' }, { page: 9, label: 'Torque specs', note: 'Sump plug 25 Nm' }] }, hit = (q, how = PLAIN) => matcher(q, how)(m, []);
+  assert.deepEqual([hit('torque'), hit('sump car'), hit('page'), hit('SUMP', { ...PLAIN, case: true }), hit('nm$', { ...PLAIN, regex: true })], [true, true, false, false, true]);
 });
 test('tiles: tags that fit on one line, and the second line', () => {
   const tags = (...n) => n.map((name) => ({ name }));

@@ -56,7 +56,7 @@ test('phones and other PCs need the PIN and can change nothing', async (t) => {
   assert.equal(x.h.server.address().address, '127.0.0.1', 'the full helper stays on this laptop');
   const port = x.h.phone.server.address().port, host = '127.0.0.1:' + port, J = { host, 'content-type': 'application/json' };
   const reads = ['/api/library', '/api/search?q=network', `/api/manuals/${m.id}/find?q=network`, `/api/manuals/${m.id}/file`, `/api/manuals/${m.id}/thumb`];
-  for (const p of [...reads, '/api/events', '/api/backup']) assert.equal((await raw(port, 'GET', p, { host })).status, 401, p);
+  for (const p of [...reads, '/api/events', '/api/backup', '/api/backups']) assert.equal((await raw(port, 'GET', p, { host })).status, 401, p);
   assert.equal((await raw(port, 'GET', '/api/library', { host: 'evil.example:' + port })).status, 403, 'DNS rebinding');
   assert.equal((await raw(port, 'POST', '/api/login', J, '{"pin":"000000"}')).status, 401);
   const ok = await raw(port, 'POST', '/api/login', J, '{"pin":"493817"}'), cookie = ok.headers['set-cookie'][0].split(';')[0];

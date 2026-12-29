@@ -12,7 +12,7 @@ function copyDetails(store, from, to) {
   store.run('UPDATE manuals SET brand = ?, model = ?, device = ?, warranty = ?, notes = ?, favourite = ?, thumb_kind = ?, thumb_page = ?, thumb_asset = ?, last_page = ?, opened_at = ?, thumb_state = \'pending\' WHERE id = ?',
     b.brand || a.brand, b.model || a.model, b.device || a.device, b.warranty || a.warranty, b.notes || a.notes, a.favourite | b.favourite, a.thumb_kind, a.thumb_page, a.thumb_asset, a.last_page, a.opened_at, to);
   store.run('INSERT OR IGNORE INTO manual_tags SELECT ?, tag_id FROM manual_tags WHERE manual_id = ?', to, from);
-  store.run('INSERT OR IGNORE INTO saved_pages (manual_id, page, label) SELECT ?, page, label FROM saved_pages WHERE manual_id = ?', to, from);
+  store.run('INSERT OR IGNORE INTO saved_pages (manual_id, page, label, note) SELECT ?, page, label, note FROM saved_pages WHERE manual_id = ?', to, from);
 }
 
 const byHash = (store, hash) => store.get('SELECT id FROM manuals WHERE hash = ?', hash)?.id;

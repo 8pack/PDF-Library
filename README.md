@@ -14,7 +14,7 @@ Your PDF manuals in one place: tagged, searchable inside, and kept on this lapto
 
 | Folder | Holds |
 | --- | --- |
-| `data` | Your tags, notes and search index (`library.db`), thumbnails, dropped PDFs (`Inbox`) and automatic copies made before an import (`backups`). **Don't delete it.** |
+| `data` | Your tags, notes and search index (`library.db`), thumbnails, dropped PDFs (`Inbox`) and the daily backups, with a copy made before each import (`backups`). **Don't delete it.** |
 | `default` | PDFs you want to be **public**. They go to GitHub and onto the website. Everything else in your library stays off both |
 | `helper` | The helper program (Node.js) |
 | `shared` | The library's rules and database, used by the helper and by the website |
@@ -25,6 +25,10 @@ Your PDF manuals in one place: tagged, searchable inside, and kept on this lapto
 `npm run shortcut` puts the desktop shortcut back. If you move this folder, run it again.
 
 **From a fresh copy** (needs Node.js 24 or newer): `npm install`, `npm run build`, then `npm run shortcut`. `data` and `dist` are not kept in Git.
+
+## Backups
+
+Once for each day the app is used, the helper saves your tags, notes, saved pages and settings in `data\backups` and keeps the newest 14. In Settings → Performance and backup you can also choose a second folder, ideally on another drive. To go back to one, press **Import backup…** there and choose the file. Backups don't hold the PDFs themselves.
 
 ## The website version
 
@@ -40,7 +44,7 @@ Chrome and Edge on a computer remember your folders, though they may ask for per
 
 ## Shortcuts
 
-`/` search · Alt+C, Alt+W and Alt+R in a search field for match case, whole word and regular expression · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Esc clear · right-click for more. In the viewer: up and down or Page Up/Down turn pages, left and right go to the PDF before or after in the list (or move across a page that is zoomed in), the up and down buttons on the page scroll and then turn it, Ctrl+F finds, Ctrl and + or − zoom. **Rotate** turns this page or the whole PDF, and is remembered without changing the file.
+`/` search · Alt+C, Alt+W and Alt+R in a search field for match case, whole word and regular expression · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Esc clear · right-click for more. In the viewer: up and down or Page Up/Down turn pages, left and right go to the PDF before or after in the list (or move across a page that is zoomed in), the up and down buttons on the page scroll and then turn it, Ctrl+F finds, B saves the page with a name and a note, Ctrl and + or − zoom. **Rotate** turns this page or the whole PDF, and is remembered without changing the file.
 
 ## Good to know
 
