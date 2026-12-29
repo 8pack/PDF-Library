@@ -46,7 +46,7 @@ The page itself is kept in the browser, so the website also opens without a conn
 
 ## Shortcuts
 
-`/` search · Alt+C, Alt+W and Alt+R in a search field for match case, whole word and regular expression · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Esc clear · right-click for more. In the viewer: up and down or Page Up/Down turn pages, left and right go to the PDF before or after in the list (or move across a page that is zoomed in), the up and down buttons on the page scroll and then turn it, Ctrl+F finds, B saves the page with a name and a note, H highlights the selected text in the colour used last, Ctrl and + or − zoom.
+`/` search · Alt+C, Alt+W and Alt+R in a search field for match case, whole word and regular expression · arrows and Enter choose and open · Ctrl or Shift + click select several · Ctrl+A select all · Ctrl+V uses a copied picture as the thumbnail of the chosen or open PDF · Esc clear · right-click for more. In the viewer: up and down or Page Up/Down turn pages, left and right go to the PDF before or after in the list (or move across a page that is zoomed in), the up and down buttons on the page scroll and then turn it, Ctrl+F finds, B saves the page with a name and a note, H highlights the selected text in the colour used last, Ctrl and + or − zoom.
 
 **View** in the viewer chooses one page, scrolling through all pages, or two pages side by side, dark pages for the night, and turning this page or the whole PDF. All of it is remembered without changing the file.
 

@@ -3,7 +3,7 @@
   import { tint } from '../lib/icons.js';
   import { warranty } from '../lib/filter.js';
   import SavedPages from './SavedPages.svelte';
-  import { uploadPicture } from '../lib/upload.js';
+  import { pastePicture, setPicture } from '../lib/paste.js';
   import AddTag from './AddTag.svelte';
   import BulkField from './BulkField.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
@@ -18,7 +18,7 @@
   const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   const home = $derived(one?.state === 'offline' ? app.folders.find((f) => f.id === one.folderId && f.kind === 'folder') : null);
   let file = $state(), asking = $state(null);
-  async function picture(e) { const f = e.target.files[0]; e.target.value = ''; const id = one.id; if (f) await app.try(async () => app.update(id, { thumb: { kind: 'image', asset: await uploadPicture(f, 900) } })); }
+  async function picture(e) { const f = e.target.files[0]; e.target.value = ''; const id = one.id; if (f) await setPicture(id, f); }
   async function forget(m) { asking = null; await app.try(async () => { await api('DELETE', '/manuals/' + m.id); app.say(`Removed “${m.name}” from the library.`); app.refresh(); }); }
 </script>
 <aside>
@@ -61,7 +61,7 @@
         <label><input type="radio" name="thumb" checked={one.thumb.kind === 'page' && one.thumb.page === 1} onchange={() => app.update(one.id, { thumb: { kind: 'page', page: 1 } })}> First page (default)</label>
         <label><input type="radio" name="thumb" checked={one.thumb.kind === 'page' && one.thumb.page > 1} onchange={() => app.update(one.id, { thumb: { kind: 'page', page: Math.min(2, one.pages ?? 2) } })}> Page <input type="number" aria-label="Thumbnail page" min="1" max={one.pages} value={one.thumb.page} style="width:80px" onchange={(e) => app.update(one.id, { thumb: { kind: 'page', page: Math.max(1, Math.trunc(Number(e.target.value)) || 1) } })}></label>
         <label><input type="radio" name="thumb" checked={one.thumb.kind === 'image'} disabled={!one.thumb.asset} onchange={() => app.update(one.id, { thumb: { kind: 'image' } })}> Custom image</label>
-        <button onclick={() => file.click()}>Choose image…</button><input type="file" accept="image/*" hidden bind:this={file} onchange={picture}>
+        <div class="row"><button onclick={() => file.click()}>Choose image…</button><button title="Or press Ctrl+V while this PDF is chosen" onclick={() => pastePicture(one.id)}>Paste image</button></div><input type="file" accept="image/*" hidden bind:this={file} onchange={picture}>
         <label><input type="radio" name="thumb" checked={one.thumb.kind === 'icon'} onchange={() => app.update(one.id, { thumb: { kind: 'icon' } })}> Default icon</label></div></details>
       <details><summary>File</summary><div class="col"><span class="break muted">{one.path}</span>{#each one.copies as c}<span class="break muted">Also at {c}</span>{/each}
         <span class="muted">Added {when(one.addedAt)}{one.openedAt ? ` · opened ${when(one.openedAt)}` : ''}</span>{#if !web}<button disabled={one.state !== 'ok'} onclick={() => app.reveal(one)}>Show in Explorer</button>

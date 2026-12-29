@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { app, plural, viewing, web } from './lib/state.svelte.js';
+  import { pasted } from './lib/paste.js';
   import Library from './components/Library.svelte';
   import Lock from './components/Lock.svelte';
   import Settings from './components/Settings.svelte';
@@ -32,7 +33,7 @@
   function undo() { const u = app.toast.undo; app.toast = null; u(); }
 </script>
 
-<svelte:window onhashchange={route} ondragover={over} ondragleave={leave} ondrop={drop} />
+<svelte:window onhashchange={route} ondragover={over} ondragleave={leave} ondrop={drop} onpaste={pasted} />
 
 {#if app.restarting}<div class="down" role="status">Restarting the helper… This page will reload by itself.</div>
 {:else if app.down}<div class="down" role="alert">{viewing ? 'The main PC isn’t answering. Check that it is on and Personal PDF Library is open there. This page will reconnect.' : 'The helper isn’t running. Open Personal PDF Library from its desktop shortcut, and this page will reconnect.'}</div>{/if}

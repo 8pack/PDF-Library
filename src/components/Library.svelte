@@ -20,6 +20,7 @@
   import ViewSlider from './ViewSlider.svelte';
   import Star from './Star.svelte';
   import Thumb from './Thumb.svelte';
+  import { pastePicture } from '../lib/paste.js';
   import TagIcon from './TagIcon.svelte';
   import { grouped, listed, passes } from '../lib/listing.js';
   import { narrow, small } from '../lib/screen.js';
@@ -147,7 +148,7 @@
     if (!app.picked.has(m.id)) app.picked = new Set([m.id]);
     app.sel = m.id;
     const r = e.currentTarget.getBoundingClientRect(), x = e.clientX || r.left + 20, y = e.clientY || r.top + 20; // The menu key has no pointer position.
-    menu = { m, ids: [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - 400)) };
+    menu = { m, ids: [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - 440)) };
     tick().then(() => document.querySelector('[role=menu] button')?.focus());
   }
   const reveals = !web && !viewing; // Whether folders can be shown in Explorer.
@@ -262,6 +263,7 @@
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
     <details><summary>Set device</summary><div class="row"><BulkField items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} ondone={() => (menu = null)} /></div></details>
     <details><summary>Set brand</summary><div class="row"><BulkField items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} field="brand" ondone={() => (menu = null)} /></div></details>
+    {#if menu.ids.length === 1}<button role="menuitem" onclick={act((m) => pastePicture(m.m.id))}>Paste image as thumbnail</button>{/if}
     {#if menu.ids.length === 1 && menu.m.lost}<button role="menuitem" onclick={act((m) => app.relocate(m.m))}>{web ? 'Choose the folder it’s in…' : menu.m.state === 'missing' ? 'Relocate…' : 'Relocate original…'}</button>{/if}
     {#if menu.m.state === 'offline'}{@const f = app.folders.find((x) => x.id === menu.m.folderId && x.kind === 'folder')}{#if f}<button role="menuitem" onclick={act(() => app.relocateFolder(f))}>Relocate folder…</button>{/if}{/if}
     {#if !web}<button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>{/if}
