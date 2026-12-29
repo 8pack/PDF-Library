@@ -52,7 +52,7 @@ The page itself is kept in the browser, so the website also opens without a conn
 
 ## Finding things again
 
-- **Highlights:** select text in a PDF and choose a colour. Click a highlight to change its colour, add a note or remove it. They are listed under Contents, in the details panel and in search. The PDF file isn’t changed.
+- **Highlights:** select text in a PDF and choose a colour. The same menu can use the text as the brand, model number or device. Click a highlight to change its colour, add a note or remove it. They are listed under Contents, in the details panel and in search. The PDF file isn’t changed.
 - **Saved searches:** search or choose tags, then **Save this search**. It appears in the sidebar with its folder, tags and search text.
 - **Suggested product info:** Settings → Suggested product info lists brands, model numbers and devices worked out from names, folders and first pages. Nothing is saved until you accept it.
 - **Warranties:** in the sidebar, sorted by end date. A reminder appears when one ends within 30 days.

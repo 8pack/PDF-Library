@@ -21,6 +21,8 @@ summary { cursor: pointer; color: var(--muted); padding: 6px 0; }
 .muted { color: var(--muted); } .warn { color: var(--c1); }
 .cap { color: var(--muted); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .col { display: flex; flex-direction: column; gap: 10px; }
+hr { flex: none; width: 75%; height: 1px; margin: 10px auto; border: 0; background: color-mix(in srgb, var(--line) 65%, transparent); } /* Between the sections of a side panel. */
+hr:has(+ details) { margin-bottom: 4px; } /* A summary has 6px of its own above it. */
 .wide { width: 100%; } .primary { background: var(--active); } .grow { flex: 1; min-width: 0; }
 .plain { border: 0; background: none; } .break { overflow-wrap: anywhere; }
 .chip { display: inline-flex; gap: 6px; align-items: center; min-height: 32px; border: 2px solid transparent; border-radius: 18px; }

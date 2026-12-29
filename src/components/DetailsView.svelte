@@ -1,13 +1,11 @@
 <script>
   // The details panel on another PC: everything can be read, nothing changed.
   import { app, plural, web } from '../lib/state.svelte.js';
-  import { tint } from '../lib/icons.js';
-  import { warranty } from '../lib/filter.js';
+  import FactsView from './FactsView.svelte';
   import SavedPages from './SavedPages.svelte';
   let { picked } = $props();
-  const one = $derived(picked[0] ?? app.byId.get(app.sel)), tags = $derived(one ? app.allTags(one) : []);
+  const one = $derived(picked[0] ?? app.byId.get(app.sel));
   const when = (t) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  const info = $derived(one ? [['Brand', one.brand], ['Model number', one.model], ['Device', one.device], ['Warranty ends', one.warranty && when(one.warranty + 'T12:00')]].filter(([, v]) => v) : []);
 </script>
 <aside>
   {#if one}
@@ -16,12 +14,7 @@
     {:else if one.state === 'missing'}<span class="warn">This file is missing.</span>
     {:else}<a href="#/view/{one.id}">Open PDF →</a>{/if}
     {#if one.problem}<span class="warn">{one.problem === 'password' ? 'This PDF has a password, so it can’t be searched. You can still open it.' : 'This PDF couldn’t be read. It may be damaged.'}</span>{/if}
-    {#if one.favourite}<span>★ Favourited</span>{/if}
-    <SavedPages manual={one} />
-    {#if tags.length}<span class="cap">Tags</span><div class="row">{#each tags as t (t.id)}<span class="chip mini" style={tint(t)}>{t.name}</span>{/each}</div>{/if}
-    {#if info.length}<span class="cap">Product info</span>{#each info as [k, v] (k)}<span class="break"><span class="muted">{k}:</span> {v}</span>{/each}{/if}
-    {#if warranty(one)}<span class="warn">{warranty(one)}</span>{/if}
-    {#if one.notes}<span class="cap">Notes</span><span class="break" style="white-space:pre-wrap">{one.notes}</span>{/if}
+    <FactsView {one}>{#snippet first()}<SavedPages manual={one} />{/snippet}</FactsView>
     <span class="muted">Added {when(one.addedAt)}</span>
   {:else}<span class="muted">Choose a PDF to see its details.</span>{/if}
 </aside>

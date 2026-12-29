@@ -40,3 +40,5 @@ export function groupBy(list, field) {
   const by = Map.groupBy(list, (m) => m[field].trim());
   return [...by.keys()].sort((a, b) => !a - !b || collator.compare(a, b)).map((k) => ({ title: k || `No ${field} set`, items: by.get(k) }));
 }
+/** The product info of a PDF: field, label and hint. */
+export const INFO = [['brand', 'Brand', 'Used by Group by brand'], ['model', 'Model number'], ['device', 'Device', 'Used by Group by device']];

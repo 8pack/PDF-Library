@@ -5,7 +5,6 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, app, go, plural, RESTART, viewing, web } from '../lib/state.svelte.js';
   import { contents, openPdf, pdfjs } from '../lib/pdf.js';
-  import { tint } from '../lib/icons.js';
   import { angleOf, rotated } from '../../shared/turn.js';
   import { asQuery, exact, look, pattern } from '../../shared/find.js';
   import { careful } from '../lib/careful.js';
@@ -13,25 +12,30 @@
   import { beside, inOrder } from '../lib/listing.js';
   import { COLORS, picked } from '../lib/marks.js';
   import { beyond, calm, chapterAt, spread } from '../lib/page.js';
-  import { small } from '../lib/screen.js';
-  import AddTag from './AddTag.svelte';
+  import { INFO } from '../lib/filter.js';
+  import { narrow, small } from '../lib/screen.js';
+  import Facts from './Facts.svelte';
+  import FactsView from './FactsView.svelte';
   import PageNote from './PageNote.svelte';
   import PdfPage from './PdfPage.svelte';
   import PdfScroll from './PdfScroll.svelte';
   let { id, at } = $props();
   const m = $derived(app.byId.get(id));
   let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state(kept?.zoom ?? (small.current ? 'fit' : 'height')), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(kept?.side ?? (window.innerWidth > 1000 && !small.current)), finding = $state(false);
+  const tight = $derived(narrow.current || small.current); // Then the details lie over the page, behind a button of their own.
+  let info = $state(!!kept?.info);
   let q = $state(''), found = $state.raw(null), looking = $state(false);
   const hint = app.hint; app.hint = null; // The words that led here from a search inside PDFs.
   let how = $state.raw(hint?.how ?? app.findHow), options = $state(); // Match case, whole word and regular expression.
   function setHow(h) { how = app.findHow = h; if (q.trim()) search(); }
   kept = null; app.trip.push(id);
   // The PDFs before and after this one in the library list, as it was when this one was opened.
+  let had = false; $effect(() => { if (m) had = true; else if (had) go('#/'); }); // Its last copy was removed from Default.
   const list = app.list.includes(id) ? app.list : inOrder(app), usable = (i) => app.byId.get(i)?.state === 'ok';
   const before = $derived(beside(list, id, -1, usable)), after = $derived(beside(list, id, 1, usable));
   function hop(to) {
     if (!to) return;
-    kept = { side: side && !small.current, zoom: typeof zoom === 'string' ? zoom : null };
+    kept = { side: side && !small.current, info: info && !small.current, zoom: typeof zoom === 'string' ? zoom : null };
     app.sel = app.anchor = to; app.picked = new Set([to]);
     location.replace('#/view/' + to); // Back still leads to the library.
   }
@@ -116,7 +120,16 @@
   const float = (x, y, w, h) => ({ x: Math.max(8, Math.min(x, innerWidth - w - 8)), y: Math.max(8, Math.min(y, innerHeight - h - 8)) });
   function offer() {
     const got = !viewing && !pressing ? picked() : null;
-    picking = got && { parts: got.parts, ...(got.box.bottom + 60 > innerHeight ? float(got.box.left, got.box.top - 56, 190, 46) : float((got.box.left + got.box.right) / 2 - 95, got.box.bottom + 10, 190, 46)) };
+    if (!got) { picking = null; return; }
+    const text = got.parts.length === 1 ? got.parts[0].text.replace(/^[\s:;,]+|[\s:;,.]+$/g, '') : '', uses = text && text.length <= 80 ? INFO.filter(([k]) => !m?.given?.[k]) : []; // A longer text is no name or number.
+    const w = uses.length ? 318 : 190, h = uses.length ? 92 : 46;
+    picking = { parts: got.parts, text, uses, ...(got.box.bottom + h + 14 > innerHeight ? float(got.box.left, got.box.top - h - 10, w, h) : float((got.box.left + got.box.right) / 2 - w / 2, got.box.bottom + 10, w, h)) };
+  }
+  /** Fills in the brand, model number or device with the selected text. */
+  async function fill(k, label) {
+    const was = m[k], text = picking.text, like = k === 'model' ? null : app.manuals.find((x) => x[k].toLowerCase() === text.toLowerCase()), to = like?.[k] ?? text; // “EPSON” joins the PDFs under “Epson”.
+    picking = null; getSelection().removeAllRanges();
+    await app.try(async () => { app.patch(await api('PATCH', '/manuals/' + id, { [k]: to })); app.say(`${label} set to “${to}”`, () => app.update(id, { [k]: was })); });
   }
   const watch = () => { clearTimeout(looker); looker = setTimeout(offer, pressing ? 0 : 200); };
   const light = (method, more = '', body) => api(method, `/manuals/${id}/highlights${more}`, body).catch((e) => { throw e.status === 404 && !m?.highlights ? new Error(RESTART) : e; });
@@ -167,6 +180,7 @@
   function findKey(e) { if (options.key(e)) return; if (e.key === 'Enter') { if (found?.key === asQuery(how.regex ? q : q.trim(), how)) step(e.shiftKey ? -1 : 1); else search(); } else if (e.key === 'Escape') { unfind(); box.blur(); } }
   function find() { finding = true; tick().then(() => { box.focus(); box.select(); }); }
   function keys(e) {
+    if (app.asking) return; // The question about Default has the keyboard.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); find(); return; }
     if (e.target.closest?.('input, textarea, select') || e.altKey) return;
     if (e.ctrlKey || e.metaKey) { if (['+', '='].includes(e.key)) { e.preventDefault(); zoomBy(1.2); } else if (e.key === '-') { e.preventDefault(); zoomBy(1 / 1.2); } else if (e.key === '0') { e.preventDefault(); zoom = small.current ? 'fit' : 'height'; } return; }
@@ -174,13 +188,13 @@
     if (across) { e.preventDefault(); if (!sheet?.pan(across) && !e.repeat) hop(across > 0 ? after : before); return; }
     if (along) { e.preventDefault(); sheet?.line(along, e.repeat); return; }
     const to = { PageDown: beyond(two, page, total, 1), PageUp: beyond(two, page, total, -1), Home: 1, End: total }[e.key];
-    if (to !== undefined) { e.preventDefault(); turn(to); } else if (e.key === '/') { e.preventDefault(); find(); } else if (e.key === 'Escape') { if (picking) { picking = null; getSelection().removeAllRanges(); } else if (lit) lit = null; else if (noting) shut(); else if (menu) { menu = null; turner.focus(); } else go('#/'); }
+    if (to !== undefined) { e.preventDefault(); turn(to); } else if (e.key === '/') { e.preventDefault(); find(); } else if (e.key === 'Escape') { if (picking) { picking = null; getSelection().removeAllRanges(); } else if (lit) lit = null; else if (noting) shut(); else if (menu) { menu = null; turner.focus(); } else if (tight && info) info = false; else go('#/'); }
     else if (e.key.toLowerCase() === 'b' && !e.repeat) { e.preventDefault(); mark(); }
     else if (e.key.toLowerCase() === 'h' && !e.repeat && picking) { e.preventDefault(); paint(last()); }
   }
 </script>
 <svelte:document onselectionchange={watch} />
-<svelte:window onkeydown={keys} onresize={() => { menu = picking = null; if (!small.current) noting = lit = null; }} onpointerup={() => { pressing = false; watch(); }} onpointercancel={() => { pressing = false; watch(); }} onpointerdown={(e) => { if (!e.target.closest('.pick')) { pressing = true; picking = null; } if (lit && !e.target.closest('.noting')) lit = null; if (noting && !e.target.closest('.noting, .marker')) noting = null; if (menu && !e.target.closest('.viewer > header')) menu = null; }} />
+<svelte:window onkeydown={keys} onclick={(e) => { if (e.detail && document.activeElement?.type === 'radio') document.activeElement.blur(); }} onresize={() => { menu = picking = null; if (!small.current) noting = lit = null; }} onpointerup={() => { pressing = false; watch(); }} onpointercancel={() => { pressing = false; watch(); }} onpointerdown={(e) => { if (!e.target.closest('.pick')) { pressing = true; picking = null; } if (lit && !e.target.closest('.noting')) lit = null; if (noting && !e.target.closest('.noting, .marker')) noting = null; if (menu && !e.target.closest('.viewer > header')) menu = null; }} />
 {#snippet pager()}<button onclick={() => step1(-1)} disabled={now[0] <= 1} aria-label="Previous page">‹</button>
     <label>Page <input type="number" min="1" max={total} value={page} onchange={(e) => { turn(Number(e.target.value)); e.target.value = page; }} style="width:{small.current ? 62 : 76}px"> / {total}</label>
     <button onclick={() => step1(1)} disabled={now.at(-1) >= total} aria-label="Next page">›</button>{/snippet}
@@ -206,10 +220,10 @@
       {#if menu}<div class="sheet rise" role="group" aria-label="More">
         <div class="row">{@render fits()}<span class="grow"></span>{@render zoomer()}</div>
         <div class="turn">{@render layout()}{@render turning()}</div>
-        <button onclick={() => { menu = null; app.sel = id; app.picked = new Set([id]); app.peek = true; go('#/'); }}>Details of this PDF</button>
+        <button onclick={() => { menu = null; side = false; info = true; }}>Details of this PDF</button>
       </div>{/if}
     {:else}
-      <a href="#/">← Library</a><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>
+      <a href="#/">← Library</a><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>{#if tight}<button onclick={() => (info = !info)} aria-expanded={info}>Details</button>{/if}
       <strong class="grow name">{m?.name ?? ''}</strong>
       {@render pager()}{@render markBtn()}{@render zoomer()}{@render fits()}
       <button bind:this={turner} onclick={openMenu} disabled={!pdf} aria-expanded={!!menu} title="One page, scrolling or two pages, dark pages, and rotating">View</button>
@@ -218,15 +232,16 @@
     {/if}
     {#if noted}{#key noted.id}<PageNote saved={noted} sheet={small.current} style={small.current ? '' : `left:${noting.x}px;top:${noting.y}px`} onsave={(change) => app.try(() => put(change))} onremove={() => { const s = noted; noting = null; unsave(s); }} onclose={shut} />{/key}{/if}
     {#if lighted}{#key lighted.id}<PageNote saved={lighted} sheet={small.current} style={small.current ? '' : `left:${lit.x}px;top:${lit.y}px`} onsave={({ id, ...change }) => relight(id, change)} onremove={() => { const h = lighted; lit = null; unlight(h); }} onclose={() => (lit = null)} />{/key}{/if}
-    {#if picking}<div class="pick" role="group" aria-label="Highlight" title="Highlight (H)" style="left:{picking.x}px;top:{picking.y}px">{#each COLORS as c (c)}<button class={c} aria-label="Highlight in {c}" onpointerdown={(e) => e.preventDefault()} onclick={() => paint(c)}></button>{/each}</div>{/if}
+    {#if picking}<div class="pick" role="group" aria-label="Selected text" style="left:{picking.x}px;top:{picking.y}px"><div class="row" title="Highlight (H)">{#each COLORS as c (c)}<button class={c} aria-label="Highlight in {c}" onpointerdown={(e) => e.preventDefault()} onclick={() => paint(c)}></button>{/each}</div>
+      {#if picking.uses.length}<div class="uses"><span class="muted">Use as</span>{#each picking.uses as [k, label] (k)}<button aria-label="Use as {label.toLowerCase()}" onpointerdown={(e) => e.preventDefault()} onclick={() => fill(k, label)}>{label}</button>{/each}</div>{/if}</div>{/if}
   </header>
   <div class="body">
     {#if side}<nav bind:this={contentsBox}>
       <span class="cap">Saved pages</span>
       {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow saved" aria-pressed={s.page === page} onclick={() => visit(s.page)}><span class="grow break">{s.label}{#if s.note}<br><small class="muted note-text">{s.note}</small>{/if}</span><span class="muted">p. {s.page}</span></button>{#if !viewing}<button class="plain small" aria-label="Edit {s.label}" title="Name and note" onclick={() => edit(s)}>✎</button><button class="plain small" aria-label="Remove {s.label}" title="Remove" onclick={() => unsave(s)}>×</button>{/if}</div>{/each}
       {#if pdf && !savedHere && !viewing}<button onclick={() => { if (small.current) side = false; mark(); }}>+ Save this page</button>{/if}
-      {#if lights.length}<span class="cap" style="margin-top:12px">Highlights</span>{#each lights as h (h.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow saved" onclick={() => toLight(h)}><span class="dot {h.color}"></span><span class="grow break"><span class="note-text two">{h.text}</span>{#if h.note}<small class="muted note-text">{h.note}</small>{/if}</span><span class="muted">p. {h.page}</span></button>{#if !viewing}<button class="plain small" aria-label="Edit the highlight “{h.text.slice(0, 60)}”" title="Colour and note" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); toLight(h); edited(h, r.right + 170, r.top - 14); }}>✎</button><button class="plain small" aria-label="Remove the highlight “{h.text.slice(0, 60)}”" title="Remove" onclick={() => unlight(h)}>×</button>{/if}</div>{/each}{/if}
-      {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class={['nav item', { above: chapter.above.has(i) }]} aria-current={i === chapter.at ? 'location' : undefined} style="padding-left:{12 + o.depth * 14}px" onclick={() => { chosen = i; visit(o.page); }}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
+      {#if lights.length}<hr class="gap"><span class="cap">Highlights</span>{#each lights as h (h.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow saved" onclick={() => toLight(h)}><span class="dot {h.color}"></span><span class="grow break"><span class="note-text two">{h.text}</span>{#if h.note}<small class="muted note-text">{h.note}</small>{/if}</span><span class="muted">p. {h.page}</span></button>{#if !viewing}<button class="plain small" aria-label="Edit the highlight “{h.text.slice(0, 60)}”" title="Colour and note" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); toLight(h); edited(h, r.right + 170, r.top - 14); }}>✎</button><button class="plain small" aria-label="Remove the highlight “{h.text.slice(0, 60)}”" title="Remove" onclick={() => unlight(h)}>×</button>{/if}</div>{/each}{/if}
+      {#if outline.length}<hr class="gap"><span class="cap">Contents</span>{#each outline as o, i (i)}<button class={['nav item', { above: chapter.above.has(i) }]} aria-current={i === chapter.at ? 'location' : undefined} style="padding-left:{12 + o.depth * 14}px" onclick={() => { chosen = i; visit(o.page); }}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
     <div class="stage" onscrollcapture={() => { if (picking) offer(); }}>
     {#if pdf}<div class="paper">{#if mode === 'scroll'}<PdfScroll bind:this={sheet} {...fixed} {pdf} {page} {zoom} {dark} {aim} find={words} />{:else}<PdfPage bind:this={sheet} {...fixed} {two} {pdf} {page} {zoom} {dark} {aim} find={words} />{/if}
@@ -235,22 +250,21 @@
     {:else}<div class="note">{#if problem}<p>{problem}</p><a href="#/">Back to the library</a>{:else}<p class="muted">Opening…</p>{/if}</div>{/if}
     {#if before || after}{#each [[before, 'Previous', 'M15 5l-7 7 7 7'], [after, 'Next', 'M9 5l7 7-7 7']] as [to, what, d] (what)}<button class="hop {what}" onclick={() => hop(to)} onwheel={(e) => sheet?.roll(e)} disabled={!to} aria-label="{what} PDF" title={to ? `${what}: ${app.byId.get(to)?.name}` : undefined}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg></button>{/each}{/if}
     </div>
-    {#if side && m}<aside>
-      <span class="cap">Tags</span><div class="row">{#each m.tags.map((t) => app.tagById.get(t)).filter(Boolean) as t (t.id)}{#if viewing}<span class="chip mini" style={tint(t)}>{t.name}</span>{:else}<button class="chip" style={tint(t)} onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/if}{/each}{#each app.fixedOn(m) as t (t.id)}<span class="chip mini" style={tint(t)} title="From this website">{t.name}</span>{/each}</div>
-      {#if !viewing}<AddTag onadd={(t) => app.tagNew([id], t)} />
-      <button disabled={!pdf || (m.thumb.kind === 'page' && m.thumb.page === page)} onclick={async () => { await app.update(id, { thumb: { kind: 'page', page } }); app.say('This page is now the thumbnail.'); }}>Use this page as thumbnail</button>
-      {#if !web}<button onclick={() => app.reveal(m)}>Show in Explorer</button>{/if}{/if}
-      {#if m.notes}<span class="cap">Notes</span><span class="break" style="white-space:pre-wrap">{m.notes}</span>{/if}
-      {#if !viewing}<span class="muted">Reopens at your last page.</span>{/if}
+    {#if m && (tight ? info : side)}<aside class={{ slide: tight }} aria-label="Details">
+      {#if tight}<div class="row"><strong class="grow">Details</strong><button class="tool" onclick={() => (info = false)} aria-label="Close details">×</button></div>{/if}
+      {#if viewing}<FactsView one={m} />{:else}<Facts one={m} {page} ready={!!pdf} />
+      <span class="muted">Reopens at your last page.</span>{/if}
     </aside>{/if}
   </div>
-  {#if small.current}<footer><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>{@render markBtn()}<span class="grow"></span>{@render pager()}</footer>{/if}
+  {#if small.current}<footer><button onclick={() => { info = false; side = !side; }} aria-expanded={side}>Contents</button>{@render markBtn()}<span class="grow"></span>{@render pager()}</footer>{/if}
 </div>
 <style>
   .viewer { height: 100%; display: flex; flex-direction: column; }
   header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); } header .name { min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .body { flex: 1; min-height: 0; display: flex; }
-  nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { gap: 12px; } nav > :global(*) { flex-shrink: 0; } .above { color: var(--link); } .item { min-height: 30px; padding-block: 5px; line-height: 1.3; } /* Long lists scroll instead of squeezing their lines together. */
+  aside { border-left: 1px solid var(--line); background: var(--page); } aside.slide { position: absolute; inset: 0 0 0 auto; z-index: 4; width: min(290px, 100%); box-shadow: -10px 0 30px rgba(0,0,0,.4); }
+  .gap { margin-block: 14px; }
+  nav, aside { flex: 0 0 230px; overflow: hidden auto; padding: 16px; display: flex; flex-direction: column; gap: 6px; } aside { flex-basis: 290px; gap: 12px; } :is(nav, aside) > :global(*) { flex-shrink: 0; } .above { color: var(--link); } .item { min-height: 30px; padding-block: 5px; line-height: 1.3; } /* Long lists scroll instead of squeezing their lines together. */
   .saved { padding-block: 6px; } .note-text { white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; } .small { padding: 0 7px; }
   .two { -webkit-line-clamp: 2; line-clamp: 2; }
   .marker { display: grid; place-items: center; width: 36px; padding: 0; } header label, footer label { white-space: nowrap; } .marker.on { color: var(--star); }
@@ -258,17 +272,17 @@
   .turn.float { position: fixed; z-index: 21; width: 320px; padding: 12px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   .turn { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; } .turn button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; padding: 0 9px; } .turn .all { grid-column: 1 / -1; }
   .modes { grid-column: 1 / -1; display: flex; gap: 6px; } .modes button { flex: 1; } .phone .turn .fit { min-height: 44px; } label.all { display: flex; align-items: center; gap: 8px; }
-  .pick { position: fixed; z-index: 21; display: flex; gap: 10px; padding: 8px 12px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 24px; box-shadow: 0 6px 20px rgba(0,0,0,.5); } .pick button { width: 30px; min-height: 30px; padding: 0; border-radius: 50%; background: var(--hl); } .pick button:hover { transform: scale(1.12); }
+  .pick { position: fixed; z-index: 21; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 12px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 24px; box-shadow: 0 6px 20px rgba(0,0,0,.5); } .pick .row { gap: 10px; } .uses { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; } .uses button { min-height: 32px; padding: 0 10px; } .pick .row button { width: 30px; min-height: 30px; padding: 0; border-radius: 50%; background: var(--hl); } .pick .row button:hover { transform: scale(1.12); }
   .dot { flex: none; width: 12px; height: 12px; border-radius: 3px; }
   .outcome { display: flex; align-items: center; gap: 6px; } .over { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; width: max-content; max-width: min(320px, 90vw); padding: 6px 6px 6px 12px; font-size: 13px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); } .over button { min-height: 28px; width: 28px; padding: 0; border-color: transparent; background: none; } .over button:hover:not(:disabled) { background: var(--hover); }
   .stage { position: relative; flex: 1; min-width: 0; display: flex; } .hop { position: absolute; z-index: 3; top: calc(50% - 22px); } .Previous { left: 20px; } .Next { right: 32px; } .phone .hop { top: auto; bottom: 12px; opacity: .85; } .phone .Previous { left: 12px; } .phone .Next { right: 12px; }
   .paper { position: relative; flex: 1; min-width: 0; display: flex; } .arrows { position: absolute; right: 32px; bottom: 28px; z-index: 3; display: flex; flex-direction: column; gap: 8px; }
   :is(.arrows button, .hop) { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,.35); } :is(.arrows button, .hop):disabled { opacity: 1; color: var(--muted); } :is(.arrows button, .hop):disabled svg { opacity: .45; }
   .note { flex: 1; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; padding: 24px; text-align: center; }
-  @media (max-width: 900px) { aside { display: none; } nav { flex-basis: 180px; } }
+  @media (max-width: 899px) { nav { flex-basis: 180px; } }
   /* A phone: a slim bar above, the page buttons in reach of a thumb, and the rest behind a button. */
   .phone header { padding: 6px 8px; gap: 6px; } .phone header .name { min-width: 0; } .back, .tool { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; font-size: 20px; } .tool { border: 0; background: none; } .find { width: 100%; flex-wrap: nowrap; } .find .findbox { flex: 1; } .find input { min-height: 44px; } .find :global(.muted) { white-space: nowrap; }
   footer { display: flex; gap: 8px; align-items: center; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); } footer button { min-width: 44px; min-height: 44px; }
-  .phone .body { position: relative; } .phone nav { position: absolute; inset: 0; z-index: 4; background: var(--page); } .phone nav button { min-height: 44px; }
+  .body { position: relative; } .phone aside { width: 100%; border: 0; } .phone nav { position: absolute; inset: 0; z-index: 4; background: var(--page); } .phone nav button { min-height: 44px; }
   .sheet { position: fixed; inset: auto 0 0; z-index: 21; display: flex; flex-direction: column; gap: 14px; padding: 16px 12px; background: var(--ctl); border-top: 1px solid var(--ctlline); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.5); } .sheet button { min-height: 44px; }
 </style>
