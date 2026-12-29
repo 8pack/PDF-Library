@@ -61,6 +61,9 @@
       "Baby",
       "Manual"
     ],
+    "Seagate Expansion Desktop 8TB Hard Drive - Quick Start Guide 208440900C.pdf": [
+      "Manual"
+    ],
     "Section EM - Engine Mechanical.pdf": [
       "K3VE",
       "Terios",
@@ -96,6 +99,11 @@
       "brand": "Infantino",
       "model": "200143",
       "device": "Infantino Flip 4-in-1 Convertible Carrier"
+    },
+    "Seagate Expansion Desktop 8TB Hard Drive - Quick Start Guide 208440900C.pdf": {
+      "brand": "Seagate",
+      "model": "208440900C",
+      "device": "Seagate Expansion Desktop 8TB Hard Drive 208440900C"
     },
     "Section EM - Engine Mechanical.pdf": {
       "brand": "Daihatsu",
