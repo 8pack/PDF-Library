@@ -10,8 +10,9 @@ import { defaultSource, handleSource, isInside, key, listSource, sha256 } from '
  * handles: get(id), put(id, handle), delete(id) for remembered folders. inbox: a folder handle inside the browser.
  * copyFiles: see copies.js. defaults: { entries, tags, text(hash), thumb(hash) } made when the site was built, or null when they couldn't be loaded.
  */
-export async function createBackend({ db, emit, ask, handles, inbox, defaults, copyFiles }) {
+export async function createBackend({ db, emit, ask, handles, inbox, defaults, copyFiles, careful }) {
   const store = new Library(db), sources = new Map(), removed = new Map(), copies = createCopies({ store, files: copyFiles, emit });
+  if (careful) store.careful = careful;
   db.exec('CREATE TABLE IF NOT EXISTS thumbs (hash TEXT NOT NULL, page INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (hash, page))');
   db.exec('DELETE FROM thumbs WHERE hash NOT IN (SELECT hash FROM manuals)');
   const folder = (id) => store.get('SELECT * FROM folders WHERE id = ?', id) ?? (() => { throw fail(404, 'That folder isn’t in the library.'); })();
@@ -239,7 +240,7 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
     const hit = routes.findLast(([m, re]) => m === method && re.test(url.pathname));
     if (!hit) throw fail(404, 'Not found.');
     const m = url.pathname.match(hit[1]);
-    return (await hit[2]({ id: Number(m[1]), id2: Number(m[2]), q: url.searchParams.get('q') ?? '', body: body ?? {} })) ?? { ok: true };
+    return (await hit[2]({ id: Number(m[1]), id2: Number(m[2]), params: url.searchParams, body: body ?? {} })) ?? { ok: true };
   }
 
   // ---- start

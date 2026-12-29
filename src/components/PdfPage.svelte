@@ -1,10 +1,12 @@
 <script>
   // Draws one page, and nothing else. Leaving the page cancels whatever is still being drawn.
   import { tick } from 'svelte';
+  import { exact, hits, pattern } from '../../shared/find.js';
+  import { careful } from '../lib/careful.js';
   import { calm, edges, fitScale, linkBox, nextStop, swipe } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import { pageOf, pdfjs } from '../lib/pdf.js';
-  let { pdf, page, zoom = 'fit', angle = 0, find = '', onpage, onzoom, onscale, onedges } = $props();
+  let { pdf, page, zoom = 'fit', angle = 0, find = null, onpage, onzoom, onscale, onedges } = $props();
   let box, sheet = $state(), canvas = $state(), layer = $state(), width = $state(0), full = $state(0), links = $state.raw([]), size = $state.raw({ w: 0, h: 0 }), error = $state(''), drawn = $state(0);
 
   $effect(() => {
@@ -46,18 +48,22 @@
     void drawn;
     if (!globalThis.CSS?.highlights) return;
     CSS.highlights.delete('find');
-    const q = find.toLowerCase().trim();
-    if (!q || !layer) return;
-    const nodes = [], walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+    if (!find?.q.trim() || !layer) return;
+    const nodes = [], walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     let all = '';
-    while (walker.nextNode()) { nodes.push([all.length, walker.currentNode]); all += walker.currentNode.data; }
-    const low = all.toLowerCase(), at = (i, end) => { let k = nodes.findLastIndex(([s]) => (end ? s < i : s <= i)); return [nodes[k][1], i - nodes[k][0]]; }, ranges = [];
-    if (low.length !== all.length) return;
-    for (const m of low.matchAll(new RegExp(q.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*'), 'g'))) { const r = new Range(); r.setStart(...at(m.index)); r.setEnd(...at(m.index + m[0].length, true)); ranges.push(r); }
-    if (!ranges.length) return;
-    CSS.highlights.set('find', new Highlight(...ranges));
-    ranges[0].startContainer.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
-    return () => CSS.highlights.delete('find');
+    while (walker.nextNode()) if (walker.currentNode.nodeName === 'BR') all += '\n'; else if (walker.currentNode.nodeType === 3) { nodes.push([all.length, walker.currentNode]); all += walker.currentNode.data; }
+    const at = (i, end) => { let k = nodes.findLastIndex(([s]) => (end ? s < i : s <= i)); return [nodes[k][1], Math.min(i - nodes[k][0], nodes[k][1].length)]; }, ranges = [];
+    let old = false, re;
+    try { re = pattern(find.q, find.how, exact(find.how) ? undefined : '\\s*'); } catch { return; }
+    const show = () => {
+      if (old) return;
+      for (const [i, n] of hits(re, all)) { const r = new Range(); r.setStart(...at(i)); r.setEnd(...at(i + n, true)); ranges.push(r); }
+      if (!ranges.length) return;
+      CSS.highlights.set('find', new Highlight(...ranges));
+      ranges[0].startContainer.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    };
+    if (find.how.regex) careful(re, [all]).then(show, () => {}); else show(); // Tried out of the way first, as it could take too long.
+    return () => { old = true; CSS.highlights.delete('find'); };
   });
   async function follow(e, l) { if (l.url) return; e.preventDefault(); const n = await pageOf(pdf, l.dest); if (n) onpage?.(n); }
 

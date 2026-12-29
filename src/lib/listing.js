@@ -5,7 +5,7 @@ import { groupByFolder, nest, visible } from './folders.js';
 export const passes = (app, m, tags) => app.shows(m, app.nav) && app.tagFilter.every((t) => tags.some((x) => x.id === t));
 /** The PDFs that pass the chosen folder, tags and search, sorted. */
 export function listed(app) {
-  const match = matcher(app.q), out = [];
+  const match = matcher(app.sought.q, app.sought.how), out = [];
   for (const m of app.manuals) { const tags = app.allTags(m); if (passes(app, m, tags) && match(m, tags)) out.push({ ...m, all: tags, warn: warning(m) }); }
   return out.sort(sorters[app.nav === 'recent' ? 'recent' : app.settings.sort] ?? sorters.name);
 }

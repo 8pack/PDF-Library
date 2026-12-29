@@ -1,4 +1,5 @@
 // All reads and writes of the library's SQLite database. Shared by the helper (Node's SQLite) and the website (SQLite inside the browser).
+import { exact, howFrom, look, pattern, snippet } from './find.js';
 import { rotated } from './turn.js';
 
 const SOFT_COLORS = 13; // The numbered colours in src/lib/icons.js. Any other colour is kept as #rrggbb.
@@ -335,6 +336,43 @@ export class Library {
       if (out.length >= limit) break;
     }
     return out;
+  }
+  /** Runs look() from find.js. The helper and the website each put a version here that can stop a regular expression that takes too long. */
+  careful(re, texts) { return look(re, texts); }
+  /** Searches with match case, whole word or regular expression. Goes through the text itself, a piece at a time so that other work gets its turn. */
+  async searchExact(query, how, { limit = 200, ms = 8000 } = {}) {
+    const q = query.slice(0, 500), results = [], seen = new Map(), start = now(), found = new Set();
+    if (!q.trim()) return { results };
+    const re = pattern(q, how), shown = new Set(this.all('SELECT DISTINCT manual_id id FROM locations').map((r) => r.id));
+    let after = 0, more = false;
+    while (!more) {
+      const rows = this.all('SELECT id row, manual_id id, page, source, text FROM page_text WHERE id > ? ORDER BY id LIMIT 200', after);
+      if (!rows.length) break;
+      after = rows.at(-1).row;
+      const use = rows.filter((r) => shown.has(r.id) && (seen.get(r.id) ?? 0) < 5), got = how.regex ? await this.careful(re, use.map((r) => r.text)) : look(re, use.map((r) => r.text));
+      for (const [i, r] of use.entries()) {
+        const n = seen.get(r.id) ?? 0;
+        if (!got[i] || n >= 5 || found.has(r.id + '-' + r.page)) continue; // At most five pages of one manual, as in search(). A page that is read again meanwhile comes by twice.
+        if (results.length >= limit) { more = true; break; }
+        seen.set(r.id, n + 1); found.add(r.id + '-' + r.page);
+        results.push({ id: r.id, page: r.page, source: r.source, snippet: snippet(r.text, got[i].at) });
+      }
+      if (now() - start > ms) more = true;
+      await new Promise((r) => setTimeout(r));
+    }
+    return { results: results.sort((a, b) => a.id - b.id || a.page - b.page), more };
+  }
+  async findExact(id, needle, how) {
+    if (!needle.trim()) return [];
+    const re = pattern(needle.slice(0, 500), how), rows = this.all('SELECT page, text FROM page_text WHERE manual_id = ? ORDER BY page', id), texts = rows.map((r) => r.text);
+    const got = how.regex ? await this.careful(re, texts) : look(re, texts);
+    return rows.flatMap((r, i) => (got[i] ? [{ page: r.page, hits: got[i].n }] : []));
+  }
+  /** Answers the page's two search requests. exact tells it that the options were understood. */
+  async answerSearch(params) { const how = howFrom(params), q = params.get('q') ?? ''; return exact(how) ? { exact: true, ...await this.searchExact(q, how) } : this.search(q); }
+  async answerFind(id, params) {
+    const how = howFrom(params), q = params.get('q') ?? '', ready = this.row(id).text_state === 'done';
+    return exact(how) ? { ready, exact: true, pages: ready ? await this.findExact(id, q, how) : [] } : { ready, pages: this.findInManual(id, q) };
   }
   findInManual(id, needle) {
     const n = needle.toLowerCase().replace(/\s+/g, ' ').trim();

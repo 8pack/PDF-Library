@@ -7,6 +7,9 @@
   import { contents, openPdf, pdfjs } from '../lib/pdf.js';
   import { tint } from '../lib/icons.js';
   import { angleOf, rotated } from '../../shared/turn.js';
+  import { asQuery, exact, look, pattern } from '../../shared/find.js';
+  import { careful } from '../lib/careful.js';
+  import FindOptions from './FindOptions.svelte';
   import { beside, inOrder } from '../lib/listing.js';
   import { calm, chapterAt } from '../lib/page.js';
   import { small } from '../lib/screen.js';
@@ -16,7 +19,9 @@
   const m = $derived(app.byId.get(id));
   let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state(kept?.zoom ?? (small.current ? 'fit' : 'height')), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(kept?.side ?? (window.innerWidth > 1000 && !small.current)), finding = $state(false);
   let q = $state(''), found = $state.raw(null), looking = $state(false), label = $state(null);
-  const hint = app.hint; app.hint = ''; // The words that led here from a search inside manuals.
+  const hint = app.hint; app.hint = null; // The words that led here from a search inside manuals.
+  let how = $state.raw(hint?.how ?? app.findHow), options = $state(); // Match case, whole word and regular expression.
+  function setHow(h) { how = app.findHow = h; if (q.trim()) search(); }
   kept = null; app.trip.push(id);
   // The PDFs before and after this one in the library list, as it was when this one was opened.
   const list = app.list.includes(id) ? app.list : inOrder(app), usable = (i) => app.byId.get(i)?.state === 'ok';
@@ -79,19 +84,22 @@
 
   let run = 0;
   async function search() {
-    const mine = ++run, needle = q.trim();
-    if (!needle) { found = null; looking = false; return; }
+    const mine = ++run, needle = how.regex ? q : q.trim(), key = asQuery(needle, how), own = exact(how);
+    if (!needle.trim()) { found = null; looking = false; return; }
+    let hits = [], re;
+    try { re = pattern(needle, how); } catch (e) { found = { key, hits, wrong: e.message }; looking = false; return; }
     looking = true;
-    let hits = [];
-    const r = await api('GET', `/manuals/${id}/find?q=${encodeURIComponent(needle)}`).catch(() => ({ ready: false }));
+    const wrong = (e) => { if (mine === run) { found = { key, hits: [], wrong: e.message }; looking = false; } };
+    const r = await api('GET', `/manuals/${id}/find?${key}`).catch((e) => ({ ready: false, wrong: e.status === 400 && e }));
     if (mine !== run) return;
-    if (r.ready) hits = r.pages;
+    if (r.wrong) return wrong(r.wrong);
+    if (r.ready && (!own || r.exact)) hits = r.pages; // A helper from before the options existed leaves them out.
     else { // Not indexed yet, so read the pages here.
-      const plain = needle.toLowerCase().replace(/\s+/g, ' ');
-      for (let n = 1; n <= total && mine === run; n++) { const c = await (await pdf.getPage(n)).getTextContent(), k = c.items.map((i) => (i.str ?? '') + (i.hasEOL ? ' ' : '')).join('').toLowerCase().replace(/\s+/g, ' ').split(plain).length - 1; if (k) hits.push({ page: n, hits: k }); }
+      for (let n = 1; n <= total && mine === run; n++) { const c = await (await pdf.getPage(n)).getTextContent(), text = c.items.map((i) => (i.str ?? '') + (i.hasEOL ? '\n' : '')).join('');
+        try { const [got] = how.regex ? await careful(re, [text]) : look(re, [text]); if (got) hits.push({ page: n, hits: got.n }); } catch (e) { return wrong(e); } }
     }
     if (mine !== run) return;
-    found = { needle, hits }; looking = false;
+    found = { key, hits, mark: { q: needle, how } }; looking = false;
     if (hits.length) turn((hits.find((h) => h.page >= page) ?? hits[0]).page);
   }
   function step(d) {
@@ -99,7 +107,7 @@
     const h = found.hits;
     turn((d > 0 ? h.find((x) => x.page > page) ?? h[0] : h.findLast((x) => x.page < page) ?? h.at(-1)).page);
   }
-  function findKey(e) { if (e.key === 'Enter') { if (found?.needle === q.trim()) step(e.shiftKey ? -1 : 1); else search(); } else if (e.key === 'Escape') { unfind(); box.blur(); } }
+  function findKey(e) { if (options.key(e)) return; if (e.key === 'Enter') { if (found?.key === asQuery(how.regex ? q : q.trim(), how)) step(e.shiftKey ? -1 : 1); else search(); } else if (e.key === 'Escape') { unfind(); box.blur(); } }
   function find() { finding = true; tick().then(() => { box.focus(); box.select(); }); }
   function keys(e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); find(); return; }
@@ -121,8 +129,10 @@
 {#snippet turning()}{#each [['This page', page], ['Whole PDF', 0]] as [what, n] (what)}<span>{small.current ? 'Rotate ' + (n ? 'this page' : 'whole PDF') : what}</span>{#each [['left', -90], ['right', 90]] as [way, by] (way)}<button onclick={() => rotate({ page: n, by })} aria-label="{what}: 90° {way}" title="90° {way}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={by < 0 ? 'transform:scaleX(-1)' : ''}><path d="M20 4v6h-6M19.5 10A8 8 0 1 0 20 14" /></svg>90°</button>{/each}<button onclick={() => rotate({ page: n, by: 180 })} aria-label="{what}: 180°">180°</button>{/each}
       <button class="all" disabled={!Object.keys(turned).length} onclick={() => rotate({ reset: true })}>Undo all rotation</button>
       <span class="all muted">{viewing ? 'Lasts until you close this PDF.' : 'Remembered for next time. The PDF file isn’t changed.'}</span>{/snippet}
-{#snippet finder()}<input type="search" bind:this={box} bind:value={q} oninput={() => { if (!q) { found = null; run++; } }} onkeydown={findKey} aria-label="Find in document" placeholder="Find in document + Enter" style="width:210px">
-    {#if looking}<span class="muted">Looking…</span>{:else if found}<span class="muted" role="status">{found.hits.length ? plural(found.hits.length, 'page') : 'Not found'}</span>{#if found.hits.length}<button onclick={() => step(-1)} aria-label="Previous match">↑</button><button onclick={() => step(1)} aria-label="Next match">↓</button>{/if}{/if}{/snippet}
+{#snippet finder()}<div class="findbox"><input type="search" bind:this={box} bind:value={q} oninput={() => { if (!q) { found = null; run++; } }} onkeydown={findKey} aria-label="Find in document" aria-invalid={!!found?.wrong} placeholder="Find + Enter" style="width:{small.current ? '100%' : '240px'}"><FindOptions bind:this={options} {how} onchange={setHow} />{#if !small.current || found?.wrong}{@render outcome()}{/if}</div>{#if small.current && !found?.wrong}{@render outcome()}{/if}{/snippet}
+{#snippet outcome()}{#if looking || found}<div class={['outcome', { over: !small.current || found?.wrong }]}><span class={found?.wrong && !looking ? 'warn' : 'muted'} role="status">{looking ? 'Looking…' : found.wrong ?? (found.hits.length ? plural(found.hits.length, 'page') : 'No results')}</span>
+    {#if !found?.wrong}<button onclick={() => step(-1)} disabled={!found?.hits.length} aria-label="Previous match" title="Previous match (Shift+Enter)">↑</button><button onclick={() => step(1)} disabled={!found?.hits.length} aria-label="Next match" title="Next match (Enter)">↓</button>{/if}
+    {#if !small.current}<button onclick={unfind} aria-label="Close find" title="Close (Esc)">×</button>{/if}</div>{/if}{/snippet}
 <div class={["viewer", { phone: small.current }]}>
   <header>
     {#if small.current}
@@ -153,7 +163,7 @@
       {#if outline.length}<span class="cap" style="margin-top:12px">Contents</span>{#each outline as o, i (i)}<button class={['nav item', { above: chapter.above.has(i) }]} aria-current={i === chapter.at ? 'location' : undefined} style="padding-left:{12 + o.depth * 14}px" onclick={() => { chosen = i; visit(o.page); }}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
     <div class="stage">
-    {#if pdf}<div class="paper"><PdfPage bind:this={sheet} {pdf} {page} {zoom} angle={angleOf(turned, page)} find={found?.needle ?? (page === at ? hint : '')} onpage={turn} onzoom={(z) => (zoom = z)} onscale={(s) => (scale = s)} onedges={(e) => (edge = e)} />
+    {#if pdf}<div class="paper"><PdfPage bind:this={sheet} {pdf} {page} {zoom} angle={angleOf(turned, page)} find={found?.mark ?? (page === at && !found ? hint : null)} onpage={turn} onzoom={(z) => (zoom = z)} onscale={(s) => (scale = s)} onedges={(e) => (edge = e)} />
       {#if !small.current}<div class="arrows" onwheel={(e) => sheet.roll(e)}><button onclick={() => sheet.nudge(-1)} disabled={page <= 1 && edge.top} aria-label="Scroll up" title="Scroll up, then to the previous page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7" /></svg></button><button onclick={() => sheet.nudge(1)} disabled={page >= total && edge.end} aria-label="Scroll down" title="Scroll down, then to the next page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg></button></div>{/if}</div>
     {:else if unlock}<form class="note" onsubmit={(e) => { e.preventDefault(); const u = unlock; unlock = null; u.answer(password); password = ''; }}><strong>This PDF has a password</strong>{#if unlock.wrong}<span class="warn">That password didn’t work.</span>{/if}<input type="password" aria-label="Password" autocomplete="off" bind:value={password}><button class="primary">Open</button></form>
     {:else}<div class="note">{#if problem}<p>{problem}</p><a href="#/">Back to the library</a>{:else}<p class="muted">Opening…</p>{/if}</div>{/if}
@@ -178,13 +188,14 @@
   .size { min-width: 40px; text-align: center; } .fit[aria-pressed=true] { background: var(--active); border-color: var(--accent); }
   .turn.float { position: fixed; z-index: 21; width: 320px; padding: 12px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   .turn { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; } .turn button { display: inline-flex; gap: 5px; align-items: center; justify-content: center; padding: 0 9px; } .turn .all { grid-column: 1 / -1; }
+  .outcome { display: flex; align-items: center; gap: 6px; } .over { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; width: max-content; max-width: min(320px, 90vw); padding: 6px 6px 6px 12px; font-size: 13px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); } .over button { min-height: 28px; width: 28px; padding: 0; border-color: transparent; background: none; } .over button:hover:not(:disabled) { background: var(--hover); }
   .stage { position: relative; flex: 1; min-width: 0; display: flex; } .hop { position: absolute; z-index: 3; top: calc(50% - 22px); } .Previous { left: 20px; } .Next { right: 32px; } .phone .hop { top: auto; bottom: 12px; opacity: .85; } .phone .Previous { left: 12px; } .phone .Next { right: 12px; }
   .paper { position: relative; flex: 1; min-width: 0; display: flex; } .arrows { position: absolute; right: 32px; bottom: 28px; z-index: 3; display: flex; flex-direction: column; gap: 8px; }
   :is(.arrows button, .hop) { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; box-shadow: 0 2px 10px rgba(0,0,0,.35); } :is(.arrows button, .hop):disabled { opacity: 1; color: var(--muted); } :is(.arrows button, .hop):disabled svg { opacity: .45; }
   .note { flex: 1; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; padding: 24px; text-align: center; }
   @media (max-width: 900px) { aside { display: none; } nav { flex-basis: 180px; } }
   /* A phone: a slim bar above, the page buttons in reach of a thumb, and the rest behind a button. */
-  .phone header { padding: 6px 8px; gap: 6px; } .phone header .name { min-width: 0; } .back, .tool { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; font-size: 20px; } .tool { border: 0; background: none; } .find { width: 100%; flex-wrap: nowrap; } .find :global(input) { flex: 1; min-width: 0; min-height: 44px; } .find :global(.muted) { white-space: nowrap; }
+  .phone header { padding: 6px 8px; gap: 6px; } .phone header .name { min-width: 0; } .back, .tool { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; font-size: 20px; } .tool { border: 0; background: none; } .find { width: 100%; flex-wrap: nowrap; } .find .findbox { flex: 1; } .find input { min-height: 44px; } .find :global(.muted) { white-space: nowrap; }
   footer { display: flex; gap: 8px; align-items: center; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--line); } footer button { min-width: 44px; min-height: 44px; }
   .phone .body { position: relative; } .phone nav { position: absolute; inset: 0; z-index: 4; background: var(--page); } .phone nav button { min-height: 44px; }
   .sheet { position: fixed; inset: auto 0 0; z-index: 21; display: flex; flex-direction: column; gap: 14px; padding: 16px 12px; background: var(--ctl); border-top: 1px solid var(--ctlline); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.5); } .sheet button { min-height: 44px; }

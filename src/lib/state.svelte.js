@@ -1,4 +1,5 @@
 import { PERSONAL } from './mode.js';
+import { PLAIN } from '../../shared/find.js';
 import { shows } from './filter.js';
 import { applyLook } from './looks.js';
 import { small } from './screen.js';
@@ -42,8 +43,11 @@ class App {
   offer = $state.raw(null); copying = $state.raw(null); // Website without remembered folders: { folder } or { dropped } for CopyDialog, and the copy being made.
   toast = $state.raw(null); dropped = $state.raw(null); asking = $state.raw(null); confirm = $state.raw(null); // confirm: { title, text, path, label, go } for ConfirmDialog. asking: PDFs about to go into Default or out of it.
   // Kept here so they are still in place after closing the viewer.
-  q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = ''; peek = false; multi = $state(false);
-  list = []; inside = { q: '', list: [] }; // The ids in the library list as it was last shown, and what was found inside PDFs.
+  q = $state(''); nav = $state('all'); tagFilter = $state.raw([]); picked = $state.raw(new Set()); sel = $state(null); anchor = null; hint = null; peek = false; multi = $state(false);
+  how = $state.raw(PLAIN); tried = $state.raw({ q: '', how: PLAIN }); wrong = $state(''); // The search options, the last search that is known to work, and what is wrong with a regular expression.
+  sought = $derived(this.how.regex && this.q.trim() ? this.tried : { q: this.q, how: this.how });
+  findHow = PLAIN; // The options last used in an open PDF.
+  list = []; inside = { key: '', list: [] }; // The ids in the library list as it was last shown, and what was found inside PDFs.
   place = null; trip = []; leaving = null; // Where the list was, the PDFs opened since, and what notes that down as the list closes.
 
   /** Website only: tags and product info that came with the Default PDFs. Read-only, and kept apart from the visitor's own. */

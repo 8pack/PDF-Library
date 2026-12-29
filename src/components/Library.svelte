@@ -1,12 +1,15 @@
 <script>
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
-  import { about, fitting, matcher } from '../lib/filter.js';
+  import { asQuery, exact, pattern } from '../../shared/find.js';
+  import { careful } from '../lib/careful.js';
+  import { about, fields, fitting, matcher } from '../lib/filter.js';
   import { visible } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
   import { VIEWS } from '../lib/views.js';
+  import FindOptions from './FindOptions.svelte';
   import AddTag from './AddTag.svelte';
   import BulkDevice from './BulkDevice.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
@@ -21,7 +24,7 @@
   import { grouped, listed, passes } from '../lib/listing.js';
   import { narrow, small } from '../lib/screen.js';
 
-  let leftNarrow = $state(false), rightNarrow = $state(narrow.current && app.peek), options = $state(false), main, box, menu = $state(null), inside = $state.raw(app.inside.q === app.q ? app.inside.list : []), searching = $state(false);
+  let leftNarrow = $state(false), rightNarrow = $state(narrow.current && app.peek), options = $state(false), main, box, menu = $state(null), inside = $state.raw(app.inside.key === asQuery(app.q, app.how) ? app.inside.list : []), searching = $state(false), trouble = $state(''), cut = $state(false), finding = $state();
   app.peek = false; // Set when the viewer sends someone here to see a PDF's details.
   const left = $derived(narrow.current ? leftNarrow : app.settings.leftOpen), right = $derived(narrow.current ? rightNarrow : app.settings.rightOpen);
   const flipLeft = () => (narrow.current ? ((leftNarrow = !leftNarrow), (rightNarrow = false)) : app.set({ leftOpen: !left })), flipRight = () => (narrow.current ? ((rightNarrow = !rightNarrow), (leftNarrow = false)) : app.set({ rightOpen: !right }));
@@ -29,7 +32,7 @@
   const view = $derived(VIEWS.find((v) => v.key === app.view) ?? VIEWS[5]);
   const items = $derived(listed(app));
   /** How many PDFs would show if All PDFs had those in Default too. */
-  const inDefault = $derived.by(() => { if (items.length || app.nav !== 'all' || app.choice.withDefault || app.choice.hideDefault) return 0; const match = matcher(app.q); return app.manuals.filter((m) => { const tags = app.allTags(m); return m.folderIds.includes(app.defaultId) && app.tagFilter.every((t) => tags.some((x) => x.id === t)) && match(m, tags); }).length; });
+  const inDefault = $derived.by(() => { if (items.length || app.nav !== 'all' || app.choice.withDefault || app.choice.hideDefault) return 0; const match = matcher(app.sought.q, app.sought.how); return app.manuals.filter((m) => { const tags = app.allTags(m); return m.folderIds.includes(app.defaultId) && app.tagFilter.every((t) => tags.some((x) => x.id === t)) && match(m, tags); }).length; });
   const groups = $derived(grouped(app, items));
   // Search opens every group, so that no match is out of sight. Those folded meanwhile are forgotten when it ends.
   let closedInSearch = $state.raw(new Set());
@@ -55,12 +58,24 @@
   const filtering = $derived(app.nav !== 'all' || app.q.trim() || app.tagFilter.length);
 
   $effect(() => { // Search inside manuals once typing settles. Later answers never replace newer ones.
-    const q = app.q;
-    if (q.trim().length < 2) { inside = []; searching = false; return; }
+    const { q, how } = app, own = exact(how), key = asQuery(q, how);
+    trouble = '';
+    if (q.trim().length < (own ? 1 : 2)) { inside = []; cut = searching = false; return; }
+    if (how.regex) try { pattern(q, how); } catch { searching = false; return; } // Still being typed. What is wrong shows under the field.
     let old = false;
     searching = true;
-    const t = setTimeout(async () => { try { const r = await api('GET', '/search?q=' + encodeURIComponent(q)); if (!old) { inside = r; app.inside = { q, list: r }; } } catch { if (!old) inside = []; } if (!old) searching = false; }, 220);
+    const t = setTimeout(async () => { try { const r = await api('GET', '/search?' + key);
+      if (own && !r.exact) throw new Error('Searching inside manuals this way needs a restart first: Settings → Performance and backup → Restart the helper.'); // A helper from before this existed.
+      if (!old) { inside = own ? r.results : r; cut = !!r.more; app.inside = { key, list: inside }; } } catch (e) { if (!old) { inside = []; cut = false; if (own) trouble = e.message; } } if (!old) searching = false; }, own ? 300 : 220);
     return () => { old = true; clearTimeout(t); };
+  });
+  $effect(() => { // A regular expression is tried out of the way first. Until it works, the list stays as it was.
+    const { q, how } = app;
+    if (!how.regex || !q.trim()) { app.tried = { q, how }; app.wrong = ''; return; }
+    let old = false, re;
+    try { re = pattern(q, how); } catch (e) { app.wrong = e.message; return; }
+    careful(re, untrack(() => app.manuals.flatMap((m) => fields(m, app.allTags(m))))).then(() => { if (!old) { app.tried = { q, how }; app.wrong = ''; } }, (e) => { if (!old) app.wrong = e.message; });
+    return () => { old = true; };
   });
   $effect(() => { void app.nav; leftNarrow = false; }); // On a phone, choosing a folder goes straight to its PDFs.
   $effect(() => { if (app.nav !== 'all' && Number.isInteger(app.nav) && !app.folders.some((f) => f.id === app.nav)) app.nav = 'all'; });
@@ -187,8 +202,9 @@
   <div class={['side', { open: left }]} style="--w:260px;justify-content:flex-end"><Sidebar onfolder={folderMenu} /></div>
   <main bind:this={main}>
     <div class="top"><button class="toggle" onclick={flipLeft} aria-label="Folders and tags" aria-expanded={left}>{@render bars(left, 1)}</button>
-      <input type="search" bind:this={box} bind:value={app.q} aria-label="Search manuals" placeholder={small.current ? 'Search…' : 'Search names, tags, notes and inside manuals…  ( / )'}>
+      <div class="findbox"><input type="search" bind:this={box} bind:value={app.q} onkeydown={(e) => finding.key(e)} aria-invalid={!!app.wrong} aria-label="Search manuals" placeholder={small.current ? 'Search…' : 'Search names, tags, notes and inside manuals…  ( / )'}><FindOptions bind:this={finding} how={app.how} onchange={(how) => (app.how = how)} /></div>
       <button class="toggle" onclick={flipRight} aria-label="Details" aria-expanded={right}>{@render bars(right, -1)}</button></div>
+    {#if app.wrong || trouble}<p class="warn" role="status" style="margin:0">{app.wrong || trouble}</p>{/if}
     {#if filtering}<div class="row">
       {#if app.nav !== 'all'}<button class="chip" onclick={() => (app.nav = 'all')}>{navLabel} ×</button>{/if}
       {#if app.q.trim()}<button class="chip" onclick={() => (app.q = '')}>“{app.q.trim()}” ×</button>{/if}
@@ -210,8 +226,8 @@
       <div style="overflow-x:auto;flex:none"><div class="table" role="table" aria-label="PDFs"><div class="tr muted" role="row" style="--in:8px">{#each ['Name', 'Folder', 'Pages', 'Tags'] as h (h)}<b role="columnheader">{h}</b>{/each}</div>{@render tree(groups, lines)}</div></div>
     {:else if items.length}<div class="cards">{@render tree(groups, cards)}</div>{/if}
 
-    {#if results.length}<section id="inside" class="col"><h2>Inside manuals</h2>
-      {#each results as r (r.id + '-' + r.page)}<button data-spot="hit{r.id}-{r.page}" class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = app.q.trim(); app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
+    {#if results.length}<section id="inside" class="col"><h2>Inside manuals</h2>{#if cut}<p class="muted" style="margin:0">There are more. Type more to narrow it down.</p>{/if}
+      {#each results as r (r.id + '-' + r.page)}<button data-spot="hit{r.id}-{r.page}" class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = { q: app.q.trim(), how: app.how }; app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
     </section>{/if}
   </main>
   {#if narrow.current && (left || right)}<button class="shade" aria-label="Close panel" onclick={() => (leftNarrow = rightNarrow = false)}></button>{/if}
@@ -240,7 +256,7 @@
   .narrow .side { position: absolute; z-index: 15; top: 64px; bottom: 0; left: 0; width: 0; transition: none; } .narrow .side:last-child { left: auto; right: 0; } .narrow .side.open { width: var(--w); box-shadow: 0 0 40px rgba(0,0,0,.5); }
   .shade { position: absolute; inset: 64px 0 0; z-index: 14; min-height: 0; border: 0 !important; border-radius: 0; background: rgba(0,0,0,.45); cursor: default; } .phone main { padding: 0 12px 24px; } .phone .panel .row { gap: 12px 18px !important; }
   .phone .cards .fold { margin: 0 -12px; padding: 0 12px; }
-  .top { display: flex; gap: 10px; align-items: center; position: sticky; top: 0; z-index: 5; padding: 14px 0 6px; background: var(--page); } .top input { flex: 1; min-width: 0; min-height: 44px; }
+  .top { display: flex; gap: 10px; align-items: center; position: sticky; top: 0; z-index: 5; padding: 14px 0 6px; background: var(--page); } .top .findbox { flex: 1; } .top input { min-height: 44px; }
   .toggle { position: relative; flex: none; width: 44px; height: 44px; padding: 0; }
   .bar { position: absolute; left: 12px; top: 20px; width: 18px; height: 2px; border-radius: 2px; background: currentColor; transition: transform .25s ease, opacity .25s ease; }
   .bulk { padding: 10px; background: var(--panel); border-radius: 8px; } .none { padding: 48px; text-align: center; }

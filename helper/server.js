@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { ASSET_TYPES, Store } from './store.js';
+import { careful } from './careful.js';
 import { Jobs } from './jobs.js';
 import { Phone, hashPin } from './phone.js';
 import { runningPrograms } from './games.js';
@@ -23,6 +24,7 @@ export const cleanPath = (p) => { const s = String(p ?? '').trim().replace(/^"(.
 
 export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), defaultDir = path.join(ROOT, 'default'), port = 4817, phonePort = 4818, oldPort = port, phoneHost, gameCheckMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
   const store = new Store(dataDir), clients = new Map();
+  store.careful = careful;
   const emit = (event, data = {}) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const res of clients.values()) res.write(msg); };
   const jobs = new Jobs({ store, thumbsDir: path.join(dataDir, 'thumbs'), emit, gameCheckMs });
   const phone = new Phone({ store, jobs, dist, port: phonePort, oldPort, host: phoneHost });
@@ -225,7 +227,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   const { manualId, tagIds, routes: shared } = libraryRoutes({ store, emit, kick: () => jobs.kick() });
   const routes = [
     // Changes are only taken as JSON, which another website can't send here.
-    ...shared.map(([method, re, fn]) => [method, re, async ({ req, url, id, id2 }) => fn({ id, id2, q: url.searchParams.get('q') ?? '', body: ['POST', 'PATCH'].includes(method) ? await readJson(req) : undefined })]),
+    ...shared.map(([method, re, fn]) => [method, re, async ({ req, url, id, id2 }) => fn({ id, id2, params: url.searchParams, body: ['POST', 'PATCH'].includes(method) ? await readJson(req) : undefined })]),
     ['GET', /^\/api\/library$/, async () => {
       await checkFolders(store);
       // Default is small, so a file deleted there shows as missing without a rescan.

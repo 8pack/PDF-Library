@@ -1,6 +1,7 @@
 // Runs the website's library in the background of the page: opens the database, then answers the page's requests.
 import { openDb } from './db.js';
 import { createBackend } from './backend.js';
+import { careful } from '../lib/careful.js';
 
 const idb = (mode, fn) => new Promise((resolve, reject) => {
   const r = indexedDB.open('pdf-library', 1);
@@ -51,7 +52,7 @@ async function start() {
   const root = await navigator.storage.getDirectory(); // Fails in a private window in some browsers.
   const inbox = 'createWritable' in FileSystemFileHandle.prototype ? await root.getDirectoryHandle('Inbox', { create: true }) : null;
   const [db, defaults] = await Promise.all([openDb(), loadDefaults()]);
-  return createBackend({ db, handles, inbox, defaults, copyFiles: await copyFiles(root), ask, emit: (event, data = {}) => postMessage({ event, data }) });
+  return createBackend({ db, handles, inbox, defaults, copyFiles: await copyFiles(root), ask, careful, emit: (event, data = {}) => postMessage({ event, data }) });
 }
 
 // The database belongs to one tab at a time. A second tab waits here until the first one is closed.

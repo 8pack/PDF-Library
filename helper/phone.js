@@ -107,9 +107,9 @@ export class Phone {
         folders: folders.map((f) => ({ ...f, path: at.folder(f.id) })), manuals: this.store.manuals().map(({ lost, ...m }) => ({ ...m, path: at.file(m.path), copies: m.copies.map(at.file) })),
       });
     }
-    if (p === '/api/search') return json(res, this.store.search(url.searchParams.get('q') ?? ''));
+    if (p === '/api/search') return json(res, await this.store.answerSearch(url.searchParams));
     const find = p.match(/^\/api\/manuals\/(\d+)\/find$/), row = find && this.store.row(Number(find[1]));
-    if (row) return json(res, { ready: row.text_state === 'done', pages: this.store.findInManual(row.id, url.searchParams.get('q') ?? '') });
+    if (row) return json(res, await this.store.answerFind(row.id, url.searchParams));
     const m = p.match(/^\/api\/manuals\/(\d+)\/(file|thumb)$/), a = p.match(/^\/api\/assets\/(\d+)$/);
     if (m?.[2] === 'file') return sendManual(req, res, this.store, Number(m[1]));
     if (m) return sendThumb(req, res, this.store, this.jobs, Number(m[1]));
