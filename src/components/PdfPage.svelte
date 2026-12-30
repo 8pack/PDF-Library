@@ -1,7 +1,7 @@
 <script>
   // Shows one page, or two beside each other as in an open book.
-  import { tick, untrack } from 'svelte';
-  import { beyond, calm, edges, nextStop, spread, swipe } from '../lib/page.js';
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { beyond, calm, edges, growth, nextStop, spread, swipe } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import Sheet from './Sheet.svelte';
   let { pdf, page, two = false, zoom = 'fit', angle = () => 0, marks = () => [], dark = false, find = null, aim = null, onpage, onsee, onzoom, onscale, onedges, onmark, onaimed } = $props();
@@ -37,7 +37,10 @@
     if (!pinch || e.touches.length !== 2) return;
     if (e.cancelable) e.preventDefault();
     const m = middle(e.touches);
-    pinch.k = Math.min(5, Math.max(0.25, drawnAt * m.d / pinch.d)) / drawnAt; pinch.at = m;
+    stretch(m.d / pinch.d, m);
+  }
+  function stretch(k, m) {
+    pinch.k = Math.min(5, Math.max(0.25, drawnAt * k)) / drawnAt; pinch.at = m;
     sheet.style.transformOrigin = `${pinch.px}px ${pinch.py}px`; sheet.style.transform = `translate(${m.x - pinch.x}px, ${m.y - pinch.y}px) scale(${pinch.k})`;
   }
   function up(e) {
@@ -51,12 +54,25 @@
       if (d && getSelection().isCollapsed) onpage?.(past(d));
     }
   }
+  // Ctrl and the wheel do the same around the pointer. What is turned while the page is still being drawn is added after.
+  let rest, owed = 1;
+  export function grow(e) {
+    const f = growth(e), at = pinch?.at ?? { x: e.clientX, y: e.clientY };
+    goal = null;
+    if (pinched) { owed *= f; return; }
+    if (!sizes) return;
+    if (!pinch) { const r = sheet.getBoundingClientRect(); pinch = { ...at, k: 1, at, px: at.x - r.left, py: at.y - r.top }; }
+    stretch(pinch.k * f, at);
+    clearTimeout(rest); rest = setTimeout(() => pinch && up(), 140);
+  }
+  onDestroy(() => clearTimeout(rest));
   /** Keeps what was between the fingers where they left it. */
   async function settle(scale) {
     const { px, py, at, from } = pinched, k = scale / from;
     await tick(); unpinch();
     const r = sheet.getBoundingClientRect();
     box.scrollLeft += r.left + px * k - at.x; box.scrollTop += r.top + py * k - at.y;
+    if (owed !== 1) { const f = owed; owed = 1; const now = sheet.getBoundingClientRect(); pinch = { ...at, k: 1, at, px: at.x - now.left, py: at.y - now.top }; stretch(f, at); up(); }
   }
   /** Touches have to be listened to this way to be able to hold back the browser's own zoom. */
   function fingers(el) { el.addEventListener('touchmove', moved, { passive: false }); return { destroy: () => el.removeEventListener('touchmove', moved) }; }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLAIN } from '../shared/find.js';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { chapterAt, edges, fitScale, linkBox, nextStop, swipe } from '../src/lib/page.js';
+import { chapterAt, edges, fitScale, growth, linkBox, nextStop, swipe } from '../src/lib/page.js';
 import { makePdf } from './pdfs.js';
 import { about, fitting, matcher, shows } from '../src/lib/filter.js';
 import { ICON_SET } from '../src/lib/icon-set.js';
@@ -139,4 +139,11 @@ test('Default stays out of All PDFs unless asked for, and can be hidden', () => 
   assert.deepEqual(see({ withDefault: true }), ['111', '100', '100', '110', '011']);
   assert.deepEqual(see({ withDefault: true, hideDefault: true }), ['011', '000', '000', '010', '011']);
   assert.equal(shows(own, 'all', undefined, {}), true);
+});
+
+test('Ctrl and the wheel: a notch is one press of the zoom button, a touchpad goes in small steps', () => {
+  near(growth({ deltaY: -100, wheelDeltaY: 120 }), 1.2); near(growth({ deltaY: 100, wheelDeltaY: -120 }), 1 / 1.2);
+  near(growth({ deltaY: -3, deltaMode: 1 }), 1.2); near(growth({ deltaY: 3, deltaMode: 1 }), 1 / 1.2); // Firefox
+  near(growth({ deltaY: -2, wheelDeltaY: 6 }), Math.exp(0.02)); near(growth({ deltaY: 0, wheelDeltaY: 0 }), 1);
+  assert.ok(growth({ deltaY: -9000, wheelDeltaY: 12000 }) < 1.8);
 });

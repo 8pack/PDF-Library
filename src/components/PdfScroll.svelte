@@ -1,7 +1,7 @@
 <script>
   // All pages below each other. Only those in or near view are drawn, however long the PDF is.
-  import { onMount, untrack } from 'svelte';
-  import { calm, edges, fitScale, nextStop, swipe } from '../lib/page.js';
+  import { onDestroy, onMount, untrack } from 'svelte';
+  import { calm, edges, fitScale, growth, nextStop, swipe } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import Sheet from './Sheet.svelte';
   let { pdf, page, zoom = 'fit', angle = () => 0, marks = () => [], dark = false, find = null, aim = null, onpage, onsee, onzoom, onscale, onedges, onmark, onaimed } = $props();
@@ -69,7 +69,10 @@
     if (!pinch || e.touches.length !== 2) return;
     if (e.cancelable) e.preventDefault();
     const m = middle(e.touches);
-    pinch.k = Math.min(5, Math.max(0.25, pinch.from * m.d / pinch.d)) / pinch.from; pinch.at = m;
+    stretch(m.d / pinch.d, m);
+  }
+  function stretch(k, m) {
+    pinch.k = Math.min(5, Math.max(0.25, pinch.from * k)) / pinch.from; pinch.at = m;
     sheet.style.transformOrigin = `${pinch.px}px ${pinch.py}px`; sheet.style.transform = `translate(${m.x - pinch.x}px, ${m.y - pinch.y}px) scale(${pinch.k})`;
   }
   function up(e) {
@@ -83,6 +86,17 @@
       if (d && getSelection().isCollapsed) onpage?.(page + d);
     }
   }
+  // Ctrl and the wheel do the same around the pointer.
+  let rest;
+  export function grow(e) {
+    const at = pinch?.at ?? { x: e.clientX, y: e.clientY };
+    goal = null;
+    if (!plan) return;
+    if (!pinch) { const r = sheet.getBoundingClientRect(); pinch = { ...at, k: 1, at, px: at.x - r.left, py: at.y - r.top, from: plan.s[page] }; }
+    stretch(pinch.k * growth(e), at);
+    clearTimeout(rest); rest = setTimeout(() => pinch && up(), 140);
+  }
+  onDestroy(() => clearTimeout(rest));
   function fingers(el) { el.addEventListener('touchmove', moved, { passive: false }); return { destroy: () => el.removeEventListener('touchmove', moved) }; }
 </script>
 <div class="scroll" bind:this={box} use:fingers ontouchstart={down} ontouchend={up} ontouchcancel={up} bind:clientWidth={width} bind:offsetHeight={full} onwheel={() => (goal = null)} onscroll={scrolled} onscrollend={() => (goal = null)}>

@@ -68,3 +68,10 @@ export function glide(box, el, gap = 0, ms = 250) {
   };
   frame = requestAnimationFrame(step);
 }
+
+/** How much larger one turn of the wheel with Ctrl makes a page: a notch of a mouse is one press of +, a touchpad's pinch comes in small steps. */
+export function growth({ deltaY, deltaMode = 0, wheelDeltaY = 0 }) {
+  if (!deltaY) return 1;
+  const notches = deltaMode ? Math.sign(deltaY) : wheelDeltaY && wheelDeltaY % 120 === 0 ? -wheelDeltaY / 120 : 0;
+  return notches ? 1.2 ** -Math.max(-3, Math.min(3, notches)) : Math.exp(-Math.max(-50, Math.min(50, deltaY)) / 100);
+}
