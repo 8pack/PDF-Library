@@ -71,6 +71,10 @@ export function droppedFolders(items) {
   if (remembers) return Promise.all([...items].map((i) => i.getAsFileSystemHandle?.().catch(() => null))).then((all) => all.filter((h) => h?.kind === 'directory').map((handle) => ({ handle })));
   return Promise.all([...items].map((i) => i.webkitGetAsEntry?.()).filter((e) => e?.isDirectory).map(fromEntry));
 }
+/** Opens the browser's file window in the folder of a file, or in a folder itself. No website can open Explorer or Finder. Must be called from a click. */
+export async function showPlace(handle) {
+  try { await showOpenFilePicker({ startIn: handle, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); } catch (e) { if (e.name !== 'AbortError') throw new Error('The browser couldn’t open that folder.'); } // What is chosen in it doesn't matter.
+}
 /** Asks the browser not to clear the library by itself when the disk fills up. */
 export const persist = () => navigator.storage.persist?.().catch(() => {});
 

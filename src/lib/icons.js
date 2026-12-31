@@ -52,6 +52,7 @@ export const COLORS = [
 export const colorOf = (tag) => COLORS.find((c) => c.value === tag?.color) ?? (/^#[0-9a-f]{6}$/.test(tag?.color) ? solid('Custom', tag.color) : COLORS[7]);
 export const tint = (tag) => { const c = colorOf(tag); return `background:${c.back};color:${c.ink}`; };
 export const PATH = {
+  help: 'M12 3a9 9 0 100 18 9 9 0 000-18M9.500 9.500a2.500 2.500 0 114 2c-1 .7-1.500 1.200-1.500 2.300M12 17h.01',
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9z', file: 'M6 3h9l4 4v14H6zM15 3v4h4',
   look: 'M12 3a9 9 0 100 18c2 0 2-1 1.5-2.500S14 16 16 16h2c2 0 3-1 3-4a9 9 0 00-9-9zM7.500 11h.01M10 7.500h.01M15 7.500h.01',
   tune: 'M12 8a4 4 0 100 8 4 4 0 000-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',

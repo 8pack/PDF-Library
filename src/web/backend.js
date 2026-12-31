@@ -108,6 +108,17 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
     throw fail(404, 'This file can’t be reached. Connect its folder again, or press Rescan if it was moved.');
   }
 
+  /** Where the first of these paths that has a folder on this device is: { handle }, or { why } there is none to show. */
+  async function place(paths) {
+    let why = 'gone';
+    for (const path of paths) {
+      const f = store.all('SELECT * FROM folders').filter((x) => isInside(path, x.path)).sort((a, b) => b.path.length - a.path.length)[0], s = f && sources.get(f.id);
+      if (s?.handle && f.kind === 'folder') { try { return { handle: await s.at(rel(f, path)) }; } catch { continue; } }
+      if (f) why = f.kind === 'folder' ? (s ? 'browser' : 'gone') : f.kind;
+    }
+    return { why };
+  }
+
   // ---- background work, one thing at a time as in the helper
   const jobs = {
     scans: [], skip: new Set(), busy: false, now: null, visible: true, waiters: [],
@@ -217,6 +228,8 @@ export async function createBackend({ db, emit, ask, handles, inbox, defaults, c
     ['DELETE', /^\/api\/folders\/(\d+)$/, async ({ id }) => { const f = folder(id), s = sources.get(id); shared.find(([m, re]) => m === 'DELETE' && re.test('/api/folders/1'))[2]({ id }); if (s) removed.set(f.path, { id, source: s }); setTimeout(() => copies.clean(), 15e3).unref?.(); sources.delete(id); await handles.delete(id); }],
     ['POST', /^\/api\/inbox$/, async ({ body }) => { const r = await keepCopy(body.file); emit('library'); jobs.kick(); return r; }],
     ['GET', /^\/api\/manuals\/(\d+)\/file$/, ({ id }) => open(manualId(id))],
+    ['GET', /^\/api\/manuals\/(\d+)\/place$/, ({ id }) => { const m = store.manual(manualId(id)); return place([m.path, ...m.copies]); }],
+    ['GET', /^\/api\/place$/, ({ params }) => place([params.get('path') ?? ''])],
     ['GET', /^\/api\/manuals\/(\d+)\/thumb$/, ({ id }) => {
       const m = store.row(manualId(id)), t = store.get('SELECT data FROM thumbs WHERE hash = ? AND page = ?', m.hash, m.thumb_page);
       if (t) return { data: t.data, type: 'image/webp' };

@@ -19,7 +19,9 @@ export function handleSource(handle) {
       }
       return out;
     },
-    async file(rel) { const names = rel.split('/'), last = names.pop(); let dir = handle; for (const n of names) dir = await dir.getDirectoryHandle(n); return (await dir.getFileHandle(last)).getFile(); },
+    /** The handle of a PDF or a folder in it. The folder itself is ''. */
+    async at(rel) { const names = rel.split('/').filter(Boolean), last = names.pop(); let dir = handle; for (const n of names) dir = await dir.getDirectoryHandle(n); return !last ? dir : isPdf(last) ? dir.getFileHandle(last).catch(() => dir.getDirectoryHandle(last)) : dir.getDirectoryHandle(last); },
+    async file(rel) { return (await this.at(rel)).getFile(); },
   };
 }
 /** The files of a folder chosen in a browser that can't remember folders. They last until the page is closed. */

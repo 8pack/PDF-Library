@@ -1,7 +1,7 @@
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
-  import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
+  import { SHOW, api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { asQuery, exact, pattern } from '../../shared/find.js';
   import { careful } from '../lib/careful.js';
   import { about, ends, fields, finder, fitting, matcher, savedText } from '../lib/filter.js';
@@ -151,7 +151,7 @@
     menu = { m, ids: [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - 440)) };
     tick().then(() => document.querySelector('[role=menu] button')?.focus());
   }
-  const reveals = !web && !viewing; // Whether folders can be shown in Explorer.
+  const reveals = !viewing; // Whether folders can be shown in Explorer.
   function folderMenu(e, folder) {
     if (!reveals) return;
     e.preventDefault(); e.stopPropagation();
@@ -162,7 +162,7 @@
   const act = (fn) => () => { const m = menu; menu = null; fn(m); };
 
   function keys(e) {
-    if (app.route.page !== 'library' || app.dropped || app.asking) return;
+    if (app.route.page !== 'library' || app.dropped || app.asking || app.guide) return;
     const field = e.target.closest?.('input, select, textarea');
     if (e.key === 'Escape') { if (menu) menu = null; else if (field) field.blur(); else clear(); return; }
     if (field || menu) return;
@@ -257,7 +257,7 @@
 {#if menu}
   <button class="backdrop" aria-label="Close menu" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></button>
   <div role="menu" style="left:{menu.x}px;top:{menu.y}px">{#if menu.folder}
-    <button role="menuitem" class="break" onclick={act((m) => app.revealFolder(m.folder.path))}>Show “{menu.folder.title}” in Explorer</button>{:else}
+    <button role="menuitem" class="break" onclick={act((m) => app.revealFolder(m.folder.path))}>Show “{menu.folder.title}”{SHOW.endsWith('Explorer') ? ' in Explorer' : ''}</button>{:else}
     <button role="menuitem" onclick={act((m) => app.open(m.m))}>Open</button>
     <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
@@ -266,7 +266,7 @@
     {#if menu.ids.length === 1}<button role="menuitem" onclick={act((m) => pastePicture(m.m.id))}>Paste image as thumbnail</button>{/if}
     {#if menu.ids.length === 1 && menu.m.lost}<button role="menuitem" onclick={act((m) => app.relocate(m.m))}>{web ? 'Choose the folder it’s in…' : menu.m.state === 'missing' ? 'Relocate…' : 'Relocate original…'}</button>{/if}
     {#if menu.m.state === 'offline'}{@const f = app.folders.find((x) => x.id === menu.m.folderId && x.kind === 'folder')}{#if f}<button role="menuitem" onclick={act(() => app.relocateFolder(f))}>Relocate folder…</button>{/if}{/if}
-    {#if !web}<button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>Show in Explorer</button>{/if}
+    <button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>{SHOW}</button>
     <DefaultButtons items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} role="menuitem" onask={() => (menu = null)} />{/if}
   </div>
 {/if}

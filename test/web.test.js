@@ -257,3 +257,14 @@ test('website: without a connection, reading a scan is put off instead of given 
   assert.equal(waits(), 1);
   up = true; x.jobs.kick(); await x.idle(); assert.equal(waits(), 0);
 });
+
+test('shows where a PDF or folder is, or says why it can’t', async (t) => {
+  const x = await site(t), dir = new Dir('Manuals', { 'Top.pdf': pdf('top'), Car: { 'Golf.pdf': pdf('golf'), 'Odd.pdf': { 'In.pdf': pdf('in') } } });
+  const id = await x.add({ handle: dir }), at = async (name) => x.api('GET', `/manuals/${(await x.find(name)).id}/place`), folder = (p) => x.api('GET', '/place?path=' + encodeURIComponent(p));
+  assert.equal((await at('Golf')).handle, dir.at.get('Car').at.get('Golf.pdf')); assert.equal((await at('Top')).handle, dir.at.get('Top.pdf'));
+  assert.equal((await folder('Manuals')).handle, dir); assert.equal((await folder('Manuals/Car')).handle, dir.at.get('Car')); assert.equal((await folder('Manuals/Car/Odd.pdf')).handle, dir.at.get('Car').at.get('Odd.pdf'));
+  assert.deepEqual(await folder('Manuals/Gone'), { why: 'gone' }); assert.deepEqual(await folder('Elsewhere'), { why: 'gone' });
+  await x.api('POST', '/inbox', { file: new File([pdf('loose')], 'Loose.pdf') }); await x.idle(); assert.deepEqual(await at('Loose'), { why: 'inbox' });
+  await x.add({ name: 'Safari', files: [{ path: 'S.pdf', file: new File([pdf('s')], 'S.pdf') }] }); assert.deepEqual(await at('S'), { why: 'browser' });
+  assert.equal((await x.lib()).folders.some((f) => f.id === id), true);
+});

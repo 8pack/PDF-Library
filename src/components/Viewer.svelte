@@ -180,7 +180,7 @@
   function findKey(e) { if (options.key(e)) return; if (e.key === 'Enter') { if (found?.key === asQuery(how.regex ? q : q.trim(), how)) step(e.shiftKey ? -1 : 1); else search(); } else if (e.key === 'Escape') { unfind(); box.blur(); } }
   function find() { finding = true; tick().then(() => { box.focus(); box.select(); }); }
   function keys(e) {
-    if (app.asking) return; // The question about Default has the keyboard.
+    if (app.asking || app.guide) return; // The question about Default, or the guide, has the keyboard.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); find(); return; }
     if (e.target.closest?.('input, textarea, select') || e.altKey) return;
     if (e.ctrlKey || e.metaKey) return; // Ctrl with +, - and 0 stay the browser's own zoom.

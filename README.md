@@ -42,7 +42,13 @@ The same project also builds a website that anyone can open. It reads PDFs from 
 
 Chrome and Edge on a computer remember your folders, though they may ask for permission again. Safari and Firefox can’t, so they offer to keep a copy of the folder’s PDFs in the browser’s own storage. Without the copy, you choose the folder on each visit.
 
+**Show in Explorer** on the website opens a file window in the PDF's folder, which is as far as a browser lets a website go. It works in Chrome and Edge on a computer. PDFs in Default have no folder on the visitor's device.
+
 The page itself is kept in the browser, so the website also opens without a connection. The public PDFs still need one.
+
+## Help inside the app
+
+The **?** at the bottom of the left panel opens *How it works*, a short guide. The website also shows it once to each new visitor.
 
 ## Shortcuts
 

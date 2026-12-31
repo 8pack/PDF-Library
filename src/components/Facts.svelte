@@ -1,7 +1,7 @@
 <script>
   // What is known about one PDF, and can be changed: in the details panel and beside an open PDF. Put it in a {#key} of the PDF's id.
   import { untrack } from 'svelte';
-  import { app, web } from '../lib/state.svelte.js';
+  import { SHOW, app, web } from '../lib/state.svelte.js';
   import { tint } from '../lib/icons.js';
   import { INFO, warranty } from '../lib/filter.js';
   import { pastePicture, setPicture } from '../lib/paste.js';
@@ -41,5 +41,5 @@
   <label><input type="radio" name="thumb" checked={one.thumb.kind === 'icon'} onchange={() => app.update(id, { thumb: { kind: 'icon' } })}> Default icon</label></div></details>
 <hr>
 <details open={!!page}><summary>File</summary><div class="col"><span class="break muted">{one.path}</span>{#each one.copies as c}<span class="break muted">Also at {c}</span>{/each}
-  <span class="muted">Added {when(one.addedAt)}{one.openedAt ? ` · opened ${when(one.openedAt)}` : ''}</span>{#if !web}<button disabled={one.state !== 'ok'} onclick={() => app.reveal(one)}>Show in Explorer</button>
+  <span class="muted">Added {when(one.addedAt)}{one.openedAt ? ` · opened ${when(one.openedAt)}` : ''}</span><button disabled={one.state !== 'ok'} onclick={() => app.reveal(one)}>{SHOW}</button>{#if !web}
     {#if app.isPublic(one)}<span class="muted">In Default, which goes public when you press Commit to website.</span>{/if}<DefaultButtons items={[one]} />{/if}</div></details>

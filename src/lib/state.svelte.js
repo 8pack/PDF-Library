@@ -13,6 +13,7 @@ const phoneView = () => { try { return localStorage.getItem(PHONE_VIEW) ?? 'smal
 const mine = () => { try { return JSON.parse(localStorage.getItem(MINE)) ?? {}; } catch { return {}; } };
 
 /** The website's library, which lives in this browser. Null when there is a helper. */
+const WINDOWS = typeof navigator !== 'undefined' && /Windows/.test(navigator.userAgent);
 export const web = PERSONAL ? null : await import('../web/client.js');
 const CLOSED = 'ml-closed'; // Which groups in the list are folded away. Each browser keeps its own.
 const closedAt = () => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED)) ?? []); } catch { return new Set(); } };
@@ -28,6 +29,8 @@ export async function api(method, path, body) {
   if (!r.ok) throw Object.assign(new Error(j.error ?? 'Something went wrong.'), { status: r.status });
   return j;
 }
+/** What the button that shows a file's place is called. On the website that is a window of the browser's, wherever it runs. */
+export const SHOW = !web || WINDOWS ? 'Show in Explorer' : 'Show in folder';
 export const RESTART = 'This needs a restart first: Settings → Performance and backup → Restart the helper.';
 /** For requests that a helper started before an update doesn't know yet. */
 const helper = (path, body) => api('POST', path, body).catch((e) => { throw e.message === 'Not found.' ? new Error(RESTART) : e; });
@@ -267,14 +270,25 @@ class App {
   put = $state.raw((() => { try { return JSON.parse(localStorage.getItem('ml-warranty')) ?? []; } catch { return []; } })());
   ending = $derived.by(() => { const now = Date.now(); return this.manuals.filter((m) => { const d = m.warranty && (Date.parse(m.warranty + 'T23:59:59') - now) / DAY; return d && d >= 0 && d <= 30 && !this.put.includes(m.id + ':' + m.warranty); }).sort((a, b) => (a.warranty < b.warranty ? -1 : 1)); });
   putAway() { this.put = [...this.put, ...this.ending.map((m) => m.id + ':' + m.warranty)].slice(-200); try { localStorage.setItem('ml-warranty', JSON.stringify(this.put)); } catch {} }
+  // ---- the guide, which opens by itself on someone's first visit to the website
+  guide = $state(false);
+  greet() { let seen = true; try { seen = !!localStorage.getItem('ml-guide'); } catch {} if (web && !seen && !this.folders.some((f) => f.kind === 'folder')) this.guide = true; }
+  closeGuide() { this.guide = false; try { localStorage.setItem('ml-guide', '1'); } catch {} }
   toggleFilter(id) { this.tagFilter = this.tagFilter.includes(id) ? this.tagFilter.filter((t) => t !== id) : [...this.tagFilter, id]; }
   open(m, page) {
     if (m.state === 'offline') return this.say(web ? `Connect the folder “${m.folder}” again to open this PDF.` : `“${m.folder}” can’t be reached. Plug its drive in, or if the folder was moved, relocate it in Settings → Folders.`);
     if (m.state === 'missing') return this.say('This file is missing. If you moved it, right-click it and choose Relocate.');
     openAt(m.id, page);
   }
-  revealFolder(path) { return this.try(() => helper('/reveal-folder', { path })); }
-  reveal(m) { return this.try(() => api('POST', `/manuals/${m.id}/reveal`)); }
+  /** The website's way to show where something is, as far as a browser goes. */
+  async whereIs(from, what, path) {
+    const { handle, why } = await api('GET', from);
+    if (handle) { this.say(`This window shows where “${what}” is. Websites can’t open ${WINDOWS ? 'Explorer' : 'your file manager'} itself. Close the window when you’re done.`); return web.showPlace(handle); }
+    this.say(why === 'default' ? `“${what}” came with this website, so it isn’t in a folder on this device.` : why === 'inbox' ? `“${what}” is kept inside this browser, so it isn’t in a folder yet. Add the folder it came from to see it there.`
+      : why === 'browser' ? `This browser doesn’t let websites show a folder. It is at “${path}”. Chrome and Edge on a computer can show it.` : `“${what}” can’t be found. Connect its folder again, or press Rescan in Settings → Folders.`);
+  }
+  revealFolder(path) { if (web) return this.try(() => this.whereIs('/place?path=' + encodeURIComponent(path), path.split('/').at(-1), path)); return this.try(() => helper('/reveal-folder', { path })); }
+  reveal(m) { if (web) return this.try(() => this.whereIs(`/manuals/${m.id}/place`, m.name, m.path)); return this.try(() => api('POST', `/manuals/${m.id}/reveal`)); }
   async rescan(folder) {
     return this.try(async () => {
       this.say(folder ? `Checking “${folder.name}”…` : 'Checking your folders…');

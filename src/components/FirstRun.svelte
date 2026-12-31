@@ -10,6 +10,7 @@
   {#if !web}<FolderInput autofocus placeholder="Browse, or paste a path, e.g. D:\Manuals" bind:value={path} />{/if}
   <button class="primary" disabled={(!web && !path.trim()) || (busy && web?.remembers !== false)}>{busy && web?.remembers !== false ? 'Adding…' : web ? 'Choose folder…' : 'Add folder'}</button>
   <span class="muted">Subfolders are included. You can add more folders later, or drop a PDF anywhere on this page.</span>
+  <button type="button" class="plain" style="color:var(--link)" onclick={() => (app.guide = true)}>How it works</button>
   <a href="#/settings/perf">Restore from a backup</a>
 </form></div>
 <style>

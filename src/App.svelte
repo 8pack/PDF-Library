@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { app, plural, viewing, web } from './lib/state.svelte.js';
   import { pasted } from './lib/paste.js';
   import Library from './components/Library.svelte';
@@ -9,6 +9,7 @@
   import FolderInput from './components/FolderInput.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import CopyDialog from './components/CopyDialog.svelte';
+  import Guide from './components/Guide.svelte';
   import DefaultDialog from './components/DefaultDialog.svelte';
 
   let dragging = $state(false), folderPath = $state(''), busy = $state(false);
@@ -18,6 +19,8 @@
     app.route = page === 'view' && Number(a) ? { page, id: Number(a), at: Number(b) || null } : page === 'settings' ? { page, section: viewing ? 'look' : a || 'folders' } : { page: 'library' };
   }
   onMount(() => { route(); app.connect(); });
+  let greeted = false;
+  $effect(() => { if (app.ready && !greeted) { greeted = true; untrack(() => app.greet()); } });
   const hasFiles = (e) => !viewing && [...(e.dataTransfer?.types ?? [])].includes('Files');
   function over(e) { if (hasFiles(e)) { e.preventDefault(); dragging = true; } }
   function leave(e) { if (!e.relatedTarget) dragging = false; }
@@ -66,6 +69,7 @@
 {#if app.asking && app.pub}<DefaultDialog />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
 {#if app.offer}<CopyDialog />{/if}
+{#if app.guide}<Guide />{/if}
 {#if app.toast}
   <div class="toast rise" role="status"><span>{app.toast.msg}</span>{#if app.toast.undo}<button onclick={undo}>Undo</button>{/if}<button onclick={() => (app.toast = null)} aria-label="Dismiss">×</button></div>
 {/if}
