@@ -45,8 +45,9 @@ export class Jobs {
   }
   async gate() { while (!this.closed && this.blocked()) { this.tell(true); await new Promise((r) => this.waiters.push(r)); } if (this.closed) throw new Aborted('closed'); }
 
-  scan(folderId) {
-    return new Promise((resolve, reject) => { this.scans.push({ folderId, resolve, reject }); this.kick(); });
+  /** quiet: nobody asked for it, so it waits for a game to end and leaves files alone that couldn't be read before. */
+  scan(folderId, quiet = false) {
+    return new Promise((resolve, reject) => { this.scans.push({ folderId, quiet, resolve, reject }); this.kick(); });
   }
   kick() {
     if (this.closed) return;
@@ -87,22 +88,23 @@ export class Jobs {
       if (!this.closed && this.scans.length) this.kick();
     }
   }
-  async runScan({ folderId, resolve, reject }) {
+  async runScan({ folderId, quiet, resolve, reject }) {
     const folder = this.store.get('SELECT * FROM folders WHERE id = ?', folderId);
     if (!folder) return resolve(null);
     let last = Date.now();
     // Pressing Rescan also gives files that couldn't be read last time another try.
-    this.store.run("UPDATE manuals SET thumb_state = 'pending', text_state = 'pending' WHERE problem = 'unreadable' AND id IN (SELECT manual_id FROM locations WHERE folder_id = ?)", folderId);
+    if (!quiet) this.store.run("UPDATE manuals SET thumb_state = 'pending', text_state = 'pending' WHERE problem = 'unreadable' AND id IN (SELECT manual_id FROM locations WHERE folder_id = ?)", folderId);
     try {
+      if (quiet) await this.gate();
       const r = await scanFolder(this.store, folder, {
-        gate: () => (this.blocked() ? this.gate() : undefined),
+        gate: () => (this.closed || this.blocked() ? this.gate() : undefined),
         progress: (p) => { this.now = { kind: 'scan', name: folder.name, ...p }; this.tell(); if (Date.now() - last > 3000) { last = Date.now(); this.emit('library'); } },
       });
       if (folder.kind !== 'inbox') r.tidied = await tidyInbox(this.store);
       this.now = null;
-      this.emit('library');
+      if (!quiet) this.emit('library'); // Otherwise once, after all of the folders.
       resolve(r);
-    } catch (e) { this.now = null; if (e instanceof Aborted) resolve(null); else reject(e); }
+    } catch (e) { this.now = null; if (this.closed || e instanceof Aborted) resolve(null); else reject(e); }
   }
   async runJob(job) {
     const { store } = this, name = path.basename(job.path).replace(/\.pdf$/i, '');

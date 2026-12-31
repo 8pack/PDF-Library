@@ -4,7 +4,7 @@
   import { SHOW, api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { asQuery, exact, pattern } from '../../shared/find.js';
   import { careful } from '../lib/careful.js';
-  import { about, ends, fields, finder, fitting, matcher, savedText } from '../lib/filter.js';
+  import { about, progress, ends, fields, finder, fitting, matcher, savedText } from '../lib/filter.js';
   import { visible } from '../lib/folders.js';
   import { glide } from '../lib/page.js';
   import { tint } from '../lib/icons.js';
@@ -13,6 +13,7 @@
   import AddTag from './AddTag.svelte';
   import BulkField from './BulkField.svelte';
   import DefaultButtons from './DefaultButtons.svelte';
+  import Continue from './Continue.svelte';
   import Publish from './Publish.svelte';
   import Sidebar from './Sidebar.svelte';
   import Details from './Details.svelte';
@@ -109,7 +110,7 @@
     main.scrollTop = top;
     // One that was opened may have moved, when sorted by last opened. Any other will do.
     const [key, y] = seen.find(([k]) => all.has(k) && !app.trip.some((id) => k === 'card' + id)) ?? seen.find(([k]) => all.has(k)) ?? [];
-    const el = all.get(key);
+    const el = top && all.get(key); // At the very top it stays there, where Continue reading is.
     if (el) main.scrollTop += from(el) - y;
     if (last && (from(last) < 0 || from(last) + last.offsetHeight > main.clientHeight)) return glide(main, last, Math.max(80, (main.clientHeight - last.offsetHeight) / 2), 1); // Went on to one further away.
     if (el) glide(main, el, y, 1);
@@ -192,7 +193,7 @@
 {#snippet cards(g)}<div class={['grid', view.key, { rows: view.row }]} style="margin-left:{indent(g)}px;grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
   {#each g.items as m (m.id)}<div data-spot="card{m.id}" class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok', tagged: m.all.length }]}>
     <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
-      <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} /></span>
+      <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} />{#if progress(m)}<span class="read" role="img" aria-label="At page {m.lastPage} of {m.pages}"><i style="width:{progress(m) * 100}%"></i></span>{/if}</span>
       <span class="text"><span class="name break">{m.name}</span>{#if app.nav === 'warranty'}<small class={m.warn ? 'warn' : 'muted'}>{ends(m)}</small>{:else if m.warn}<small class="warn">{m.warn}</small>{:else if view.key === 'tiles'}<small class="muted">{about(m)}</small>{/if}</span></button>
     {#if view.chips && m.all.length}<span class="chips">{@render chips(m, view.key === 'tiles' ? fitting(m.all) : undefined)}</span>{/if}
     <Star manual={m} class="corner" /></div>{/each}
@@ -238,6 +239,7 @@
 
     {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside PDFs…' : app.nav === 'warranty' && !app.q.trim() && !app.tagFilter.length ? 'No PDF has a warranty date yet. Choose a PDF, then fill in Warranty ends under Product info.' : filtering ? 'No PDFs found' : app.status?.busy && app.folders.some((f) => f.kind === 'folder') ? 'Looking for PDFs…' : 'There are no PDFs in your folders yet.'}</p><div class="row" style="justify-content:center">{#if !filtering && web}<button class="primary" onclick={() => app.chooseFolder()}>Choose folder…</button>{/if}{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}{#if inDefault}<button onclick={() => app.set({ withDefault: true })}>Include {plural(inDefault, 'PDF')} from Default</button>{/if}</div></div>{/if}
 
+    {#if app.nav === 'all' && !filtering && !app.multi && app.reading.length}<Continue {fold} />{/if}
     {#if items.length && view.key === 'details'}
       <div style="overflow-x:auto;flex:none"><div class="table" role="table" aria-label="PDFs"><div class="tr muted" role="row" style="--in:8px">{#each ['Name', 'Folder', 'Pages', 'Tags'] as h (h)}<b role="columnheader">{h}</b>{/each}</div>{@render tree(groups, lines)}</div></div>
     {:else if items.length}<div class="cards">{@render tree(groups, cards)}</div>{/if}
@@ -266,6 +268,7 @@
     {#if menu.ids.length === 1}<button role="menuitem" onclick={act((m) => pastePicture(m.m.id))}>Paste image as thumbnail</button>{/if}
     {#if menu.ids.length === 1 && menu.m.lost}<button role="menuitem" onclick={act((m) => app.relocate(m.m))}>{web ? 'Choose the folder it’s in…' : menu.m.state === 'missing' ? 'Relocate…' : 'Relocate original…'}</button>{/if}
     {#if menu.m.state === 'offline'}{@const f = app.folders.find((x) => x.id === menu.m.folderId && x.kind === 'folder')}{#if f}<button role="menuitem" onclick={act(() => app.relocateFolder(f))}>Relocate folder…</button>{/if}{/if}
+    {#if menu.ids.length === 1 && app.inDefault(menu.m)}<button role="menuitem" onclick={act((m) => app.copyLink(m.m))}>Copy link</button>{/if}
     <button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>{SHOW}</button>
     <DefaultButtons items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} role="menuitem" onask={() => (menu = null)} />{/if}
   </div>
@@ -295,7 +298,8 @@
   .card.sel { background: var(--sel); border-color: var(--accent); } .dim { opacity: .55; }
   .body { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 0 0 10px; border: 0; border-radius: 0 !important; background: none; user-select: none; touch-action: manipulation; }
   .text { min-width: 0; padding: 0 10px; } .text small { display: block; } .cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .more { min-height: 28px; padding: 0 6px; border: 0; background: none; font-size: 12px; color: var(--muted); }
-  .thumb { flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--thumb); }
+  .read { position: absolute; inset: auto 0 0; height: 4px; background: rgba(0,0,0,.35); } .read i { display: block; height: 100%; background: var(--accent); }
+  .thumb { position: relative; flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--thumb); }
   .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; padding: 0 10px 12px; margin-top: -4px; }
   .rows .card { flex-direction: row; padding: 10px 44px 10px 12px; contain-intrinsic-size: auto 50px; } .rows .body { flex: 1; width: auto; flex-direction: row; padding: 0; text-align: left; } .rows .thumb { border-radius: 4px; } .rows .chips { padding: 0; margin: 0; max-width: 50%; justify-content: flex-end; }
   /* Tiles and Small: every card the same height, with the picture filling its left side. */

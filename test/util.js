@@ -11,7 +11,8 @@ export async function setup(t, opts = {}) {
   const make = () => createHelper({ dataDir: path.join(dir, 'data'), defaultDir: null, port: 0, phonePort: 0, oldPort: 0, phoneHost: '127.0.0.1', gameCheckMs: 300, explorer: async (f) => { shown.push(f); }, ...opts });
   const x = { dir, books, shown };
   const start = async () => {
-    x.h = await make();
+    // Now and then the free port Windows gives is one that fetch refuses, such as 6000.
+    for (;;) { x.h = await make(); if (await fetch('http://127.0.0.1:' + x.h.port + '/api/health').then(() => true, (e) => e.cause?.message !== 'bad port')) break; await x.h.close(); }
     x.url = `http://127.0.0.1:${x.h.port}`;
     if (opts.page !== false) { const r = await fetch(x.url + '/api/events?client=test'); x.events = r.body.getReader(); await x.events.read(); }
   };

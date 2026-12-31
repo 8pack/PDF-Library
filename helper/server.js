@@ -23,7 +23,7 @@ const GITHUB_LIMIT = 100 * 1024 * 1024; // GitHub refuses larger files.
 const PUBLIC_INFO = ['brand', 'model', 'device'];
 export const cleanPath = (p) => { const s = String(p ?? '').trim().replace(/^"(.*)"$/, '$1').trim(); return s && path.isAbsolute(s) ? path.resolve(s) : null; };
 
-export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), defaultDir = path.join(ROOT, 'default'), port = 4817, phonePort = 4818, oldPort = port, phoneHost, gameCheckMs, backupWaitMs, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
+export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = path.join(ROOT, 'dist'), defaultDir = path.join(ROOT, 'default'), port = 4817, phonePort = 4818, oldPort = port, phoneHost, gameCheckMs, backupWaitMs, lookWaitMs = 1500, lookGapMs = 600e3, onQuit = () => {}, explorer = showInExplorer, picker = pickFolder } = {}) {
   const store = new Store(dataDir), clients = new Map();
   store.careful = careful;
   const emit = (event, data = {}) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const res of clients.values()) res.write(msg); };
@@ -224,7 +224,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   async function changeSettings(p) {
     const out = {}, s = store.settings();
     for (const k of ['theme', 'border', 'view', 'sort', 'pages']) if (typeof p[k] === 'string') out[k] = p[k].slice(0, 30);
-    for (const k of ['group', 'folders', 'brands', 'leftOpen', 'rightOpen', 'darkPages', 'pauseHidden', 'pauseGames', 'paused']) if (typeof p[k] === 'boolean') out[k] = p[k];
+    for (const k of ['group', 'folders', 'brands', 'leftOpen', 'rightOpen', 'darkPages', 'pauseHidden', 'pauseGames', 'paused', 'autoScan']) if (typeof p[k] === 'boolean') out[k] = p[k];
     if (Array.isArray(p.searches)) out.searches = p.searches;
     if (Array.isArray(p.games)) out.games = [...new Set(p.games.map((g) => String(g).trim().slice(0, 120)).filter(Boolean))].slice(0, 200);
     if (p.phonePin !== undefined) {
@@ -287,7 +287,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     ['POST', /^\/api\/default\/publish$/, async ({ req }) => { await readJson(req); return need(publisher, 'There is no Default folder here.').publish(); }],
     ['PATCH', /^\/api\/settings$/, async ({ req }) => changeSettings(await readJson(req))],
     ['GET', /^\/api\/programs$/, () => runningPrograms()],
-    ['POST', /^\/api\/visible$/, async ({ req }) => { const b = await readJson(req); if (jobs.viewers.has(b.client)) { jobs.viewers.set(b.client, !!b.visible); jobs.changed(); } }],
+    ['POST', /^\/api\/visible$/, async ({ req }) => { const b = await readJson(req); if (jobs.viewers.has(b.client)) { jobs.viewers.set(b.client, !!b.visible); jobs.changed(); if (b.visible) lookAgain(lookGapMs * 6); } }],
     ['GET', /^\/api\/backup$/, ({ res }) => { res.setHeader('Content-Disposition', `attachment; filename="Personal PDF Library backup ${new Date().toISOString().slice(0, 10)}.json"`); return store.exportBackup(); }],
     ['POST', /^\/api\/backup$/, async ({ req }) => {
       const b = await readJson(req, 300 << 20);
@@ -328,12 +328,25 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
     }
     throw fail(404, 'Not found.');
   }
+  // Looks for new files when the app is opened, or shown again after an hour. gap: how long ago the last look has to be.
+  let looked = -Infinity, looking;
+  function lookAgain(gap) {
+    if (!store.settings().autoScan || Date.now() - looked < gap) return;
+    looked = Date.now();
+    looking = setTimeout(async () => { // The page comes first.
+      const all = await Promise.all(store.all("SELECT id FROM folders WHERE kind != 'inbox'").map((f) => jobs.scan(f.id, true).catch((e) => { console.error('Scan failed:', e); })));
+      if (jobs.closed) return;
+      emit('library');
+      const found = all.filter((r) => r?.added);
+      if (found.length) emit('found', { n: found.reduce((n, r) => n + r.added, 0), folders: found.map((r) => r.folder) });
+    }, lookWaitMs);
+  }
   function listen(req, res, client) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
     res.write(`event: status\ndata: ${JSON.stringify(jobs.status())}\n\n`);
     clients.set(client, res);
     jobs.viewers.set(client, url0(req).searchParams.get('visible') !== '0');
-    jobs.changed(); jobs.kick();
+    jobs.changed(); jobs.kick(); lookAgain(lookGapMs);
     res.on('close', () => { if (clients.get(client) === res) { clients.delete(client); jobs.viewers.delete(client); jobs.changed(); } });
   }
   const url0 = (req) => new URL(req.url, 'http://x');
@@ -354,7 +367,7 @@ export async function createHelper({ dataDir = path.join(ROOT, 'data'), dist = p
   backups.start(backupWaitMs);
   let closing;
   const close = () => (closing ??= (async () => {
-    jobs.close(); await backups.stop(); await phone.stop();
+    clearTimeout(looking); jobs.close(); await backups.stop(); await phone.stop();
     for (const r of clients.values()) r.end();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));

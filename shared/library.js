@@ -11,12 +11,12 @@ export const DEFAULT_SETTINGS = {
   leftOpen: true, rightOpen: true,
   pages: 'one', darkPages: false, // The viewer: one page, all of them below each other (scroll), or two side by side.
   searches: [], // See searches.js.
-  pauseHidden: true, pauseGames: true, games: [], paused: false,
+  pauseHidden: true, pauseGames: true, games: [], paused: false, autoScan: true,
   phoneEnabled: false, phonePin: null, // Phones and other PCs.
   autoBackup: true, backupFolder: '', // PC only. Where a second copy of each backup goes.
 };
 // Settings that a backup carries. Network access and where backups go are left out on purpose.
-const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pages', 'darkPages', 'searches', 'pauseHidden', 'pauseGames', 'games'];
+const BACKUP_SETTINGS = ['theme', 'border', 'view', 'sort', 'group', 'folders', 'brands', 'withDefault', 'hideDefault', 'leftOpen', 'rightOpen', 'pages', 'darkPages', 'searches', 'pauseHidden', 'pauseGames', 'games', 'autoScan'];
 export const HIGHLIGHTS = ['yellow', 'green', 'blue', 'pink'];
 
 export const SCHEMA = `

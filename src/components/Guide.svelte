@@ -12,7 +12,7 @@
   <h2 id="guide-title">How it works</h2>
   <p>Personal PDF Library keeps your PDFs in one place, so you can find them, search inside them and add your own notes.</p>
   <ol>
-    {#if !viewing}<li><b>Add a folder.</b> {#if web}Choose one on this device, and its PDFs show up here, with those in its subfolders. Nothing is uploaded, and your files are never changed.{web.remembers ? '' : ' This browser can’t remember folders, but it can keep a copy of one so you don’t choose it on each visit.'}{:else}Its PDFs show up here, with those in its subfolders. They stay where they are and are never changed. Press Rescan in Settings after adding or moving files.{/if}</li>{/if}
+    {#if !viewing}<li><b>Add a folder.</b> {#if web}Choose one on this device, and its PDFs show up here, with those in its subfolders. Nothing is uploaded, and your files are never changed.{web.remembers ? '' : ' This browser can’t remember folders, but it can keep a copy of one so you don’t choose it on each visit.'}{:else}Its PDFs show up here, with those in its subfolders. They stay where they are and are never changed. {app.settings.autoScan ? 'New files are found when you open the app, or when you press Rescan in Settings.' : 'Press Rescan in Settings after adding or moving files.'}{/if}</li>{/if}
     <li><b>Find a PDF.</b> Search looks at names, tags, notes and the words inside. The folders and tags in the left panel narrow the list.</li>
     <li><b>Read it.</b> {touch ? 'Tap' : 'Double-click'} a PDF to open it.{viewing ? '' : ' Select text to highlight it, and save the pages you go back to.'}</li>
     {#if viewing}<li><b>Look, don’t change.</b> Tags and notes are changed on the main PC.</li>

@@ -15,6 +15,7 @@
   import { INFO } from '../lib/filter.js';
   import { narrow, small } from '../lib/screen.js';
   import Facts from './Facts.svelte';
+  import NotesOut from './NotesOut.svelte';
   import FactsView from './FactsView.svelte';
   import PageNote from './PageNote.svelte';
   import PdfPage from './PdfPage.svelte';
@@ -58,7 +59,7 @@
   $effect(() => { const n = at; untrack(() => { if (n && total && n !== page) turn(n); }); });
 
   let saver;
-  const keep = () => { if (!viewing && m && m.lastPage !== page) api('PATCH', '/manuals/' + id, { lastPage: page }).catch(() => {}); };
+  const keep = () => { if (!viewing && m && m.lastPage !== page) api('PATCH', '/manuals/' + id, { lastPage: page }).then((r) => app.patch(r), () => {}); };
   function turn(n, where = 'top') {
     n = clamp(n);
     if (n === page) return;
@@ -241,6 +242,7 @@
       {#each m?.saved ?? [] as s (s.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow saved" aria-pressed={s.page === page} onclick={() => visit(s.page)}><span class="grow break">{s.label}{#if s.note}<br><small class="muted note-text">{s.note}</small>{/if}</span><span class="muted">p. {s.page}</span></button>{#if !viewing}<button class="plain small" aria-label="Edit {s.label}" title="Name and note" onclick={() => edit(s)}>✎</button><button class="plain small" aria-label="Remove {s.label}" title="Remove" onclick={() => unsave(s)}>×</button>{/if}</div>{/each}
       {#if pdf && !savedHere && !viewing}<button onclick={() => { if (small.current) side = false; mark(); }}>+ Save this page</button>{/if}
       {#if lights.length}<hr class="gap"><span class="cap">Highlights</span>{#each lights as h (h.id)}<div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nav grow saved" onclick={() => toLight(h)}><span class="dot {h.color}"></span><span class="grow break"><span class="note-text two">{h.text}</span>{#if h.note}<small class="muted note-text">{h.note}</small>{/if}</span><span class="muted">p. {h.page}</span></button>{#if !viewing}<button class="plain small" aria-label="Edit the highlight “{h.text.slice(0, 60)}”" title="Colour and note" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); toLight(h); edited(h, r.right + 170, r.top - 14); }}>✎</button><button class="plain small" aria-label="Remove the highlight “{h.text.slice(0, 60)}”" title="Remove" onclick={() => unlight(h)}>×</button>{/if}</div>{/each}{/if}
+      {#if m && (m.saved.length || lights.length)}<NotesOut manual={m} />{/if}
       {#if outline.length}<hr class="gap"><span class="cap">Contents</span>{#each outline as o, i (i)}<button class={['nav item', { above: chapter.above.has(i) }]} aria-current={i === chapter.at ? 'location' : undefined} style="padding-left:{12 + o.depth * 14}px" onclick={() => { chosen = i; visit(o.page); }}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
     <div class="stage" onwheel={(e) => { if (e.ctrlKey && sheet) { e.preventDefault(); sheet.grow(e); } }} onscrollcapture={() => { if (picking) offer(); }}>

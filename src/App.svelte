@@ -16,11 +16,14 @@
   function route() {
     const [, page = '', a, b] = location.hash.split('/');
     app.leaving?.(); // While the list is still on the page.
+    const shared = web && location.hash.match(/^#\/default\/(.+\.pdf)(?:\/(\d+))?$/i);
+    if (shared) { let path = shared[1]; try { path = decodeURIComponent(path); } catch {} app.route = { page: 'shared', path, at: Number(shared[2]) || null }; return; }
     app.route = page === 'view' && Number(a) ? { page, id: Number(a), at: Number(b) || null } : page === 'settings' ? { page, section: viewing ? 'look' : a || 'folders' } : { page: 'library' };
   }
   onMount(() => { route(); app.connect(); });
   let greeted = false;
-  $effect(() => { if (app.ready && !greeted) { greeted = true; untrack(() => app.greet()); } });
+  $effect(() => { if (app.ready && app.route.page === 'shared') untrack(() => app.openShared(app.route)); else if (app.ready && !greeted && app.route.page === 'library') { // Someone sent to a PDF sees that first.
+     greeted = true; untrack(() => app.greet()); } });
   const hasFiles = (e) => !viewing && [...(e.dataTransfer?.types ?? [])].includes('Files');
   function over(e) { if (hasFiles(e)) { e.preventDefault(); dragging = true; } }
   function leave(e) { if (!e.relatedTarget) dragging = false; }
@@ -48,6 +51,7 @@
 {#if app.locked}<Lock />
 {:else if app.ready}
   {#if app.route.page === 'settings'}<Settings section={app.route.section} />
+  {:else if app.route.page === 'shared'}<p class="muted" style="padding:20px">Opening…</p>
   {:else if app.route.page === 'view'}
     {#await import('./components/Viewer.svelte') then { default: Viewer }}{#key app.route.id}<Viewer id={app.route.id} at={app.route.at} />{/key}{/await}
   {:else if !viewing && !app.manuals.length && !app.folders.some((f) => f.kind === 'folder')}<FirstRun />

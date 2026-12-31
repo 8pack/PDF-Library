@@ -1,5 +1,5 @@
 <script>
-  import { api, app, plural, viewing, web } from '../lib/state.svelte.js';
+  import { RESTART, api, app, plural, viewing, web } from '../lib/state.svelte.js';
   import { install } from '../lib/install.svelte.js';
   import { tint } from '../lib/icons.js';
   import AddTag from './AddTag.svelte';
@@ -69,7 +69,8 @@
     {:else if section === 'perf'}
       <h1>{web ? 'Backup' : 'Performance and backup'}</h1>
       {#if !web}<h2>Light on resources</h2>
-      <span class="muted">Folders are only checked when you press Rescan. The viewer draws one page at a time, and each thumbnail is made once and saved.</span>
+      <span class="muted">Folders are checked when you open the app, if that is on, and when you press Rescan. They are never watched in between. The viewer draws one page at a time, and each thumbnail is made once and saved.</span>
+      <label><input type="checkbox" checked={!!s.autoScan} onchange={async (e) => { await app.set({ autoScan: e.target.checked }); if (app.settings.autoScan === undefined) app.say(RESTART); }}> Look for new PDFs in your folders when the app opens</label>
       <label><input type="checkbox" checked={s.pauseHidden} onchange={(e) => app.set({ pauseHidden: e.target.checked })}> Stop all work while the window is hidden or closed</label>
       <label><input type="checkbox" checked={s.pauseGames} onchange={(e) => app.set({ pauseGames: e.target.checked })}> Pause background work while a game is running</label>
       {#if s.pauseGames}<div class="panel col">

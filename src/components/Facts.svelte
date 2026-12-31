@@ -17,6 +17,7 @@
   function picture(e) { const f = e.target.files[0]; e.target.value = ''; if (f) setPicture(id, f); }
 </script>
 <button onclick={() => app.favourite([id], !one.favourite)}>{one.favourite ? '★ Favourited' : '☆ Add to favourites'}</button>
+{#if app.inDefault(one)}<button title="Anyone with the link can open this PDF on this website" onclick={() => app.copyLink(one, page)}>{page > 1 ? 'Copy link to this page' : 'Copy link'}</button>{/if}
 {@render first?.()}
 <hr>
 <span class="cap">Tags</span><div class="row">{#each own as t (t.id)}<button class="chip" style={tint(t)} title="Remove {t.name}" onclick={() => app.untag([id], t.id)}>{t.name} ×</button>{/each}</div>

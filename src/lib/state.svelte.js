@@ -1,6 +1,7 @@
 import { PERSONAL } from './mode.js';
 import { PLAIN } from '../../shared/find.js';
-import { shows } from './filter.js';
+import { copyText } from './copy.js';
+import { shows, sorters, unfinished } from './filter.js';
 import { applyLook } from './looks.js';
 import { small } from './screen.js';
 import { sameTag, saveTag } from './tags.js';
@@ -126,6 +127,7 @@ class App {
       es.onerror = () => { es.close(); this.down = true; setTimeout(start, retry); retry = Math.min(retry * 2, 15000); };
       es.addEventListener('library', () => this.refresh());
       es.addEventListener('manual', (e) => { const m = JSON.parse(e.data); if (document.hidden) this.stale = true; else this.patch(m); });
+      es.addEventListener('found', (e) => { const { n, folders } = JSON.parse(e.data); this.say(`Found ${plural(n, 'new PDF')} in ${folders.length === 1 ? `“${folders[0]}”` : plural(folders.length, 'folder')}.`); });
       es.addEventListener('status', (e) => { this.status = JSON.parse(e.data); });
     };
     start();
@@ -270,6 +272,23 @@ class App {
   put = $state.raw((() => { try { return JSON.parse(localStorage.getItem('ml-warranty')) ?? []; } catch { return []; } })());
   ending = $derived.by(() => { const now = Date.now(); return this.manuals.filter((m) => { const d = m.warranty && (Date.parse(m.warranty + 'T23:59:59') - now) / DAY; return d && d >= 0 && d <= 30 && !this.put.includes(m.id + ':' + m.warranty); }).sort((a, b) => (a.warranty < b.warranty ? -1 : 1)); });
   putAway() { this.put = [...this.put, ...this.ending.map((m) => m.id + ':' + m.warranty)].slice(-200); try { localStorage.setItem('ml-warranty', JSON.stringify(this.put)); } catch {} }
+  // ---- PDFs that were started, until they are finished or taken out of the row
+  finished = $state.raw((() => { try { return JSON.parse(localStorage.getItem('ml-finished')) ?? []; } catch { return []; } })());
+  reading = $derived(this.manuals.filter((m) => unfinished(m) && m.state === 'ok' && this.shows(m, 'recent') && !this.finished.includes(m.id + ':' + m.openedAt)).sort(sorters.recent).slice(0, 12));
+  doneReading(m) { this.finished = [...this.finished, m.id + ':' + m.openedAt].slice(-300); try { localStorage.setItem('ml-finished', JSON.stringify(this.finished)); } catch {} }
+  // ---- links to the PDFs that came with the website. Each visitor's library has numbers of its own, so they go by the place in Default.
+  inDefault(m) { const root = this.folders.find((f) => f.kind === 'default')?.path + '/'; return web ? [m.path, ...(m.copies ?? [])].find((p) => p.startsWith(root))?.slice(root.length) : undefined; }
+  copyLink(m, page) {
+    return this.try(async () => {
+      await copyText(`${location.origin}${location.pathname}#/default/${this.inDefault(m).split('/').map(encodeURIComponent).join('/')}${page > 1 ? '/' + page : ''}`);
+      this.say(`Link copied. It opens this PDF${page > 1 ? ` at page ${page}` : ''} for anyone.`);
+    });
+  }
+  openShared({ path, at }) {
+    const same = (fn) => this.manuals.find((m) => { const p = this.inDefault(m); return p !== undefined && fn(p) === fn(path); }), m = same((p) => p) ?? same((p) => p.toLowerCase());
+    if (!m) this.say('The PDF this link was for is no longer on this website.');
+    location.replace(m ? `#/view/${m.id}${at ? '/' + at : ''}` : '#/');
+  }
   // ---- the guide, which opens by itself on someone's first visit to the website
   guide = $state(false);
   greet() { let seen = true; try { seen = !!localStorage.getItem('ml-guide'); } catch {} if (web && !seen && !this.folders.some((f) => f.kind === 'folder')) this.guide = true; }

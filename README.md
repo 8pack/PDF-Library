@@ -8,7 +8,7 @@ Your PDFs in one place: tagged, searchable inside, and kept on this laptop.
 
 1. Press **Browse…** to choose a folder, or paste its path, then press **Add folder**. Your PDFs stay where they are and are never changed.
 2. In Settings → Performance and backup, add the program names of your games, so background work pauses while you play.
-3. Press **Rescan** in Settings → Folders after adding or moving files. Folders are never watched.
+3. New files are found when you open the app, or when you come back to it after an hour. To find them sooner, press **Rescan** in Settings → Folders. Folders are never watched in between. The check waits while a game is running, and Settings → Performance and backup can turn it off.
 
 ## Where things are
 
@@ -42,6 +42,8 @@ The same project also builds a website that anyone can open. It reads PDFs from 
 
 Chrome and Edge on a computer remember your folders, though they may ask for permission again. Safari and Firefox can’t, so they offer to keep a copy of the folder’s PDFs in the browser’s own storage. Without the copy, you choose the folder on each visit.
 
+**Copy link** on the website, for a PDF in Default, copies a link that opens it for anyone, at the page you are on. The link goes by the PDF's name and folder in `default`, so renaming the file there ends it.
+
 **Show in Explorer** on the website opens a file window in the PDF's folder, which is as far as a browser lets a website go. It works in Chrome and Edge on a computer. PDFs in Default have no folder on the visitor's device.
 
 The page itself is kept in the browser, so the website also opens without a connection. The public PDFs still need one.
@@ -59,6 +61,8 @@ The **?** at the bottom of the left panel opens *How it works*, a short guide. T
 ## Finding things again
 
 - **Highlights:** select text in a PDF and choose a colour. The same menu can use the text as the brand, model number or device. Click a highlight to change its colour, add a note or remove it. They are listed under Contents, in the details panel and in search. The PDF file isn’t changed.
+- **Highlights as text:** *Copy as text* and *Save…*, under a PDF's highlights and saved pages, take them out with their notes and page numbers.
+- **Continue reading:** PDFs you started are in a row above All PDFs, and a bar on each thumbnail shows how far you got. × takes one out of the row until you open it again.
 - **Saved searches:** search or choose tags, then **Save this search**. It appears in the sidebar with its folder, tags and search text.
 - **Suggested product info:** Settings → Suggested product info lists brands, model numbers and devices worked out from names, folders and first pages. Nothing is saved until you accept it.
 - **Warranties:** in the sidebar, sorted by end date. A reminder appears when one ends within 30 days.
