@@ -4,7 +4,7 @@
   import { beyond, calm, edges, growth, nextStop, spread, swipe } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import Sheet from './Sheet.svelte';
-  let { pdf, page, two = false, zoom = 'fit', angle = () => 0, marks = () => [], dark = false, find = null, aim = null, onpage, onsee, onzoom, onscale, onedges, onmark, onaimed } = $props();
+  let { pdf, page, two = false, zoom = 'fit', angle = () => 0, marks = () => [], dark = false, find = null, aim = null, start = null, onwhere, onpage, onsee, onzoom, onscale, onedges, onmark, onaimed } = $props();
   let box, sheet = $state(), width = $state(0), full = $state(0), sizes = $state(0);
   const pages = $derived(two ? spread(page, pdf.numPages) : [page]), key = $derived(pages.join());
   const past = (d) => beyond(two, page, pdf.numPages, d);
@@ -20,7 +20,7 @@
     if (waiting.size) return;
     drawnAt = scale;
     if (pinched) await settle(scale);
-    if (land) { const end = land === 'bottom'; land = null; await tick(); if (end) box.scrollTop = box.scrollHeight; } // The new page may be taller than the last one.
+    if (land) { const to = land; land = null; await tick(); if (to === 'bottom') box.scrollTop = box.scrollHeight; else if (to.y !== undefined) { box.scrollTop = to.y * box.scrollHeight; box.scrollLeft = to.x * box.scrollWidth; } } // The new page may be taller than the last one.
   }
 
   // Two fingers stretch the page as it is, and it is drawn again at its new size once they let go. One finger swept sideways turns the page.
@@ -90,7 +90,7 @@
     onpage?.(past(Math.sign(dy)));
   }
   // Otherwise, scrolling past the end of a page turns it, after a small extra push.
-  let push = 0, goal = null, land = null;
+  let push = 0, goal = null, land = untrack(() => start); // start: where the page was scrolled to when its tab was left.
   function wheel(e) {
     if (e.ctrlKey || !e.deltaY) return;
     goal = null;
@@ -99,7 +99,8 @@
     push = end && Math.sign(push) !== -Math.sign(e.deltaY) ? push + e.deltaY : 0;
     if (Math.abs(push) > 250) { push = 0; onpage?.(past(down ? 1 : -1), down ? 'top' : 'bottom'); }
   }
-  export function scrollTo(where) { goal = null; land = where; if (box) box.scrollTop = where === 'bottom' ? box.scrollHeight : 0; }
+  let known = $state.raw(untrack(() => (start ? find : null))); // Words that were already found when the tab was left: the place counts then, not the first of them.
+  export function scrollTo(where) { goal = known = null; land = where; if (box) box.scrollTop = where === 'bottom' ? box.scrollHeight : 0; }
   /** One press of an arrow: most of a screen up (-1) or down (1), then on to the next page. */
   export function nudge(d) {
     const to = nextStop(box, goal ?? box.scrollTop, d); // Quick presses add up, even while still scrolling.
@@ -118,8 +119,8 @@
   const tell = () => onedges?.(edges(box));
   $effect(() => { void sizes; void width; void full; tell(); });
 </script>
-<div class={['scroll', { phone: small.current }]} bind:this={box} use:fingers ontouchstart={down} ontouchend={up} ontouchcancel={up} bind:clientWidth={width} bind:offsetHeight={full} onwheel={wheel} onscroll={tell} onscrollend={() => (goal = null)}>
-  <div class="pages" bind:this={sheet}>{#each pages as n, i (i)}<!-- svelte-ignore a11y_no_static_element_interactions --><div class="one" onpointerdown={() => onsee?.(n)}><Sheet {pdf} page={n} {room} angle={angle(n)} {dark} {find} seek={n === page} marks={marks(n)} {aim} onscale={i ? undefined : onscale} {ondraw} onfail={() => { waiting.delete(n); unpinch(); }} {onpage} {onmark} {onaimed} /></div>{/each}</div>
+<div class={['scroll', { phone: small.current }]} bind:this={box} use:fingers ontouchstart={down} ontouchend={up} ontouchcancel={up} bind:clientWidth={width} bind:offsetHeight={full} onwheel={wheel} onscroll={() => { tell(); if (!land) onwhere?.({ y: box.scrollTop / box.scrollHeight, x: box.scrollLeft / box.scrollWidth }); }} onscrollend={() => (goal = null)}>
+  <div class="pages" bind:this={sheet}>{#each pages as n, i (i)}<!-- svelte-ignore a11y_no_static_element_interactions --><div class="one" onpointerdown={() => onsee?.(n)}><Sheet {pdf} page={n} {room} angle={angle(n)} {dark} {find} seek={n === page && (!find || find !== known)} marks={marks(n)} {aim} onscale={i ? undefined : onscale} {ondraw} onfail={() => { waiting.delete(n); unpinch(); }} {onpage} {onmark} {onaimed} /></div>{/each}</div>
 </div>
 <style>
   .scroll { flex: 1; min-width: 0; height: 100%; overflow: auto; padding: 16px; background: var(--thumb); scrollbar-gutter: stable; touch-action: pan-x pan-y; } .phone { padding: 8px; }

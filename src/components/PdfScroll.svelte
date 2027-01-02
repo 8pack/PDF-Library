@@ -4,7 +4,7 @@
   import { calm, edges, fitScale, growth, nextStop, swipe } from '../lib/page.js';
   import { small } from '../lib/screen.js';
   import Sheet from './Sheet.svelte';
-  let { pdf, page, zoom = 'fit', angle = () => 0, marks = () => [], dark = false, find = null, aim = null, onpage, onsee, onzoom, onscale, onedges, onmark, onaimed } = $props();
+  let { pdf, page, zoom = 'fit', angle = () => 0, marks = () => [], dark = false, find = null, aim = null, start = null, onwhere, onpage, onsee, onzoom, onscale, onedges, onmark, onaimed } = $props();
   const total = untrack(() => pdf.numPages), GAP = 14;
   let box, sheet = $state(), width = $state(0), full = $state(0), top = $state(0), base = $state.raw(null), own = $state.raw(new Map()), seek = $state(null);
   const pad = $derived(small.current ? 8 : 16);
@@ -28,7 +28,7 @@
   const near = $derived.by(() => { if (!plan) return []; const a = on(top - full * 0.75), b = on(top + full * 1.75); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
 
   // What stays where it is when sizes change: a spot on a page (f of its height, fx of the width) at dy, dx in the area.
-  let held = { n: untrack(() => page), f: 0, fx: 0.5, dy: null, dx: null }, placed = -1;
+  let held = untrack(() => start ?? { n: page, f: 0, fx: 0.5, dy: null, dx: null }), placed = -1;
   const spot = (y, x, dy, dx) => { const n = on(y); return { n, f: Math.min(1, Math.max(0, (y - plan.tops[n]) / plan.h[n])), fx: x / Math.max(plan.wide, width), dy, dx }; };
   function place() {
     const { n, f, fx, dy, dx } = held;
@@ -38,14 +38,15 @@
   let was = '';
   $effect(() => { if (plan && full) untrack(() => { const is = [plan.height, plan.wide, width].join(); if (is === was) return; was = is; unpinch(); place(); tell(); }); }); // Placing it again would stop a smooth scroll.
   $effect(() => { if (plan) onscale?.(plan.s[page]); });
-  $effect(() => { if (find) untrack(() => { seek = page; }); });
+  let known = untrack(() => (start ? find : null)); // Words that were already found when the tab was left: the place counts then, not the first of them.
+  $effect(() => { if (find && find !== known) untrack(() => { seek = page; known = null; }); });
   const tell = () => onedges?.(edges(box));
   function scrolled() {
     top = box.scrollTop; tell();
     if (!plan || Math.abs(top - placed) < 1.5) return;
     placed = -1; seek = null;
     const dy = box.clientHeight / 2, dx = box.clientWidth / 2;
-    held = spot(top + dy, box.scrollLeft + dx, dy, dx);
+    held = spot(top + dy, box.scrollLeft + dx, dy, dx); onwhere?.(held);
     const e = edges(box), n = e.top ? 1 : e.end ? total : held.n;
     if (n !== page) onsee?.(n);
   }

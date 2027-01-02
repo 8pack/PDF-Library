@@ -2,6 +2,9 @@
   import { onMount, untrack } from 'svelte';
   import { app, plural, viewing, web } from './lib/state.svelte.js';
   import { pasted } from './lib/paste.js';
+  import { small } from './lib/screen.js';
+  import { tabs } from './lib/tabs.svelte.js';
+  import Tabs from './components/Tabs.svelte';
   import Library from './components/Library.svelte';
   import Lock from './components/Lock.svelte';
   import Settings from './components/Settings.svelte';
@@ -19,6 +22,15 @@
     const shared = web && location.hash.match(/^#\/default\/(.+\.pdf)(?:\/(\d+))?$/i);
     if (shared) { let path = shared[1]; try { path = decodeURIComponent(path); } catch {} app.route = { page: 'shared', path, at: Number(shared[2]) || null }; return; }
     app.route = page === 'view' && Number(a) ? { page, id: Number(a), at: Number(b) || null } : page === 'settings' ? { page, section: viewing ? 'look' : a || 'folders' } : { page: 'library' };
+    if (app.route.page === 'view') tabs.ensure(app.route.id);
+  }
+  $effect(() => { if (app.ready && app.manuals) untrack(() => tabs.prune()); });
+  const strip = $derived(app.ready && !app.locked && !small.current && tabs.shown.length > 0);
+  /** The middle button, or Ctrl, on a link to a PDF opens it in a tab here instead of in the browser. */
+  function linked(e) {
+    const id = Number(e.target.closest?.('a[href^="#/view/"]')?.hash.split('/')[2]), m = app.byId.get(id);
+    if (!m || !(e.type === 'auxclick' ? e.button === 1 : e.ctrlKey || e.metaKey)) return;
+    e.preventDefault(); tabs.aside([m]);
   }
   onMount(() => { route(); app.connect(); });
   let greeted = false;
@@ -39,7 +51,7 @@
   function undo() { const u = app.toast.undo; app.toast = null; u(); }
 </script>
 
-<svelte:window onhashchange={route} ondragover={over} ondragleave={leave} ondrop={drop} onpaste={pasted} />
+<svelte:window onhashchange={route} ondragover={over} ondragleave={leave} ondrop={drop} onpaste={pasted} onclick={linked} onauxclick={linked} />
 
 {#if app.restarting}<div class="down" role="status">Restarting the helper… This page will reload by itself.</div>
 {:else if app.down}<div class="down" role="alert">{viewing ? 'The main PC isn’t answering. Check that it is on and Personal PDF Library is open there. This page will reconnect.' : 'The helper isn’t running. Open Personal PDF Library from its desktop shortcut, and this page will reconnect.'}</div>{/if}
@@ -48,6 +60,7 @@
 {:else if app.failed}<div class="notice"><h1>Your library can’t open here</h1><p class="muted">This browser doesn’t allow the site to keep data, which can happen in a private window. Try a normal window in Chrome or Edge.</p></div>{/if}
 {#if app.cut.length && app.route.page !== 'settings'}<div class="cut" role="status">{#if web.remembers}<span>The browser needs your permission to read {app.cut.length === 1 ? `“${app.cut[0].name}”` : plural(app.cut.length, 'folder')} again.</span><button onclick={() => app.reconnect()}>Reconnect</button>{:else}<span>{app.cut[0].copy ? 'The copy wasn’t finished' : 'This browser can’t remember folders'}. Choose “{app.cut[0].name}” again to open its PDFs{app.cut.length > 1 ? ` (${app.cut.length} folders left)` : ''}.</span><button onclick={() => app.reconnect()}>Choose folder…</button>{/if}</div>
 {:else if app.copying && app.route.page === 'library'}<div class="cut" role="status"><span>Copying “{app.copying.name}” into this browser: {app.copying.done} of {app.copying.total}. Keep this page open.</span></div>{/if}
+<div class={['frame', { strip }]}>{#if strip}<Tabs />{/if}<div class="screen">
 {#if app.locked}<Lock />
 {:else if app.ready}
   {#if app.route.page === 'settings'}<Settings section={app.route.section} />
@@ -57,6 +70,7 @@
   {:else if !viewing && !app.manuals.length && !app.folders.some((f) => f.kind === 'folder')}<FirstRun />
   {:else}<Library />{/if}
 {/if}
+</div></div>
 
 {#if dragging}<div class="dropzone">Drop PDFs to add them</div>{/if}
 {#if app.dropped}
@@ -79,6 +93,7 @@
 {/if}
 
 <style>
+  .frame { height: 100%; display: flex; flex-direction: column; } .screen { flex: 1; min-height: 0; overflow: auto; }
   .down { position: fixed; inset: 0 0 auto; z-index: 60; padding: 10px 16px; text-align: center; background: var(--b5); color: var(--c5); }
   .notice { max-width: 420px; margin: 18vh auto 0; padding: 20px; text-align: center; }
   .cut { position: fixed; left: 50%; top: 12px; translate: -50% 0; z-index: 40; display: flex; gap: 12px; align-items: center; max-width: 94vw; padding: 8px 14px; background: var(--card); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }

@@ -1,6 +1,3 @@
-<script module>
-  let kept = null; // How the last PDF was shown, for the next one the arrows lead to.
-</script>
 <script>
   import { onMount, tick, untrack } from 'svelte';
   import { api, app, go, plural, RESTART, viewing, web } from '../lib/state.svelte.js';
@@ -17,40 +14,50 @@
   import Facts from './Facts.svelte';
   import NotesOut from './NotesOut.svelte';
   import FactsView from './FactsView.svelte';
+  import TabsButton from './TabsButton.svelte';
+  import { tabs } from '../lib/tabs.svelte.js';
   import PageNote from './PageNote.svelte';
   import PdfPage from './PdfPage.svelte';
   import PdfScroll from './PdfScroll.svelte';
   let { id, at } = $props();
   const m = $derived(app.byId.get(id));
-  let pdf = $state.raw(null), total = $state(0), page = $state(1), zoom = $state(kept?.zoom ?? (small.current ? 'fit' : 'height')), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw([]), problem = $state(''), sheet = $state(), box, side = $state(kept?.side ?? (window.innerWidth > 1000 && !small.current)), finding = $state(false);
+  // How this PDF was left, if its tab was open before.
+  const { tab, was, v } = untrack(() => { const v = app.byId.get(id)?.thumb.v; return { v, tab: { ...tabs.of(id) }, was: tabs.take(id, v) }; }), again = !!was.pdf;
+  let pdf = $state.raw(was.pdf ?? null), total = $state(was.pdf?.numPages ?? 0), page = $state(untrack(() => (was.pdf && Math.min(at ?? tab.page ?? 1, was.pdf.numPages)) || 1)), zoom = $state(tab.zoom ?? (small.current ? 'fit' : 'height')), scale = $state(1), edge = $state.raw({ top: true, end: true }), outline = $state.raw(was.outline ?? []), problem = $state(''), sheet = $state(), box, side = $state(!small.current && (tab.side ?? window.innerWidth > 1000)), finding = $state(false);
   const tight = $derived(narrow.current || small.current); // Then the details lie over the page, behind a button of their own.
-  let info = $state(!!kept?.info);
-  let q = $state(''), found = $state.raw(null), looking = $state(false);
-  const hint = app.hint; app.hint = null; // The words that led here from a search inside PDFs.
-  let how = $state.raw(hint?.how ?? app.findHow), options = $state(); // Match case, whole word and regular expression.
+  let info = $state(!small.current && !!tab.info);
+  const hint = app.hint ?? tabs.hints.get(id) ?? null; app.hint = null; tabs.hints.delete(id); // The words that led here from a search inside PDFs.
+  const sought = hint ? null : was.find;
+  let q = $state(sought?.q ?? ''), found = $state.raw(sought?.found ?? null), looking = $state(false);
+  let how = $state.raw(hint?.how ?? sought?.how ?? app.findHow), options = $state(); // Match case, whole word and regular expression.
   function setHow(h) { how = app.findHow = h; if (q.trim()) search(); }
-  kept = null; app.trip.push(id);
+  app.trip.push(id);
+  let first = $state(untrack(() => (again ? tab.page ?? 1 : null))); // The page it opened at.
+  let spot = was.spot ?? null; // Where on the page it is scrolled to: { page, mode, to }
+  $effect(() => { const now = { zoom, ...(total && { page }), ...(!small.current && { side, info }) }; untrack(() => tabs.note(id, now)); });
   // The PDFs before and after this one in the library list, as it was when this one was opened.
   let had = false; $effect(() => { if (m) had = true; else if (had) go('#/'); }); // Its last copy was removed from Default.
   const list = app.list.includes(id) ? app.list : inOrder(app), usable = (i) => app.byId.get(i)?.state === 'ok';
   const before = $derived(beside(list, id, -1, usable)), after = $derived(beside(list, id, 1, usable));
   function hop(to) {
     if (!to) return;
-    kept = { side: side && !small.current, info: info && !small.current, zoom: typeof zoom === 'string' ? zoom : null };
-    app.sel = app.anchor = to; app.picked = new Set([to]);
-    location.replace('#/view/' + to); // Back still leads to the library.
+    app.sel = app.anchor = app.strayed = to; app.picked = new Set([to]);
+    tabs.swap(id, to);
   }
   let unlock = $state.raw(null), password = $state('');
 
   onMount(() => {
-    const task = openPdf(id);
+    let task = was.task;
+    const leave = () => { clearTimeout(saver); if (!pdf) return void task.destroy(); keep(); tabs.park(id, { v, task, pdf, outline, spot, find: found?.mark || found?.hits?.length === 0 ? { q, how, found } : null }); };
+    if (again) return leave;
+    task = openPdf(id);
     task.onPassword = (answer, why) => { unlock = { answer, wrong: why === pdfjs.PasswordResponses.INCORRECT_PASSWORD }; };
     task.promise.then(async (p) => {
-      total = p.numPages; page = clamp(at ?? m?.lastPage ?? 1); pdf = p;
+      total = p.numPages; page = first = clamp(at ?? tab.page ?? m?.lastPage ?? 1); pdf = p;
       if (!viewing) app.update(id, { opened: true, lastPage: page });
       outline = await contents(p).catch(() => []);
     }).catch((e) => { if (e.name !== 'AbortException' && !/destroyed/i.test(e.message)) problem = web && m?.folder === app.folders.find((f) => f.id === app.defaultId)?.name && m.folderIds.includes(app.defaultId) ? 'This PDF comes from the website and couldn’t be fetched. It needs an internet connection.' : web ? 'This PDF can’t be opened. Its folder may need to be connected again, or the file may have moved or be damaged.' : 'This PDF can’t be opened. If it is on another drive, plug the drive in. The file may also be damaged.'; });
-    return () => { task.destroy(); clearTimeout(saver); if (pdf) keep(); };
+    return leave;
   });
   /** From the list of contents, which covers the page on a phone. */
   function visit(n) { turn(n); if (small.current) side = false; }
@@ -150,9 +157,11 @@
     await app.try(async () => { app.patch(await light('DELETE', '/' + h.id)); app.say('Highlight removed', () => app.try(async () => app.patch(await light('POST', '', was)))); });
   }
 
-  const words = $derived(found?.mark ?? ((page === at || mode === 'scroll') && !found ? hint : null)); // What is marked on the pages.
+  const words = $derived(found?.mark ?? ((page === (at ?? first) || mode === 'scroll') && !found ? hint : null)); // What is marked on the pages.
   const fixed = { angle: (n) => angleOf(turned, n), marks: (n) => lights.filter((h) => h.page === n),
-    onpage: turn, onsee: saw, onzoom: (z) => { zoom = z; }, onscale: (s) => { scale = s; }, onedges: (e) => { edge = e; }, onmark: edited, onaimed: () => { aim = null; } };
+    onpage: turn, onsee: saw, onzoom: (z) => { zoom = z; }, onscale: (s) => { scale = s; }, onedges: (e) => { edge = e; }, onmark: edited, onaimed: () => { aim = null; }, onwhere: (to) => { spot = { page, mode, to }; } };
+  const start = untrack(() => (spot && spot.page === (at ?? tab.page) && spot.mode === mode ? spot.to : null));
+  let started = false; $effect(() => { if (sheet) started = true; }); // Another way of showing the pages starts at the top.
   let run = 0;
   async function search() {
     const mine = ++run, needle = how.regex ? q : q.trim(), key = asQuery(needle, how), own = exact(how);
@@ -216,6 +225,7 @@
     {#if small.current}
       <a class="back" href="#/" aria-label="Back to the library">←</a><strong class="grow name">{m?.name ?? ''}</strong>
       <button class="tool" onclick={() => { finding = !finding; if (finding) tick().then(() => box.focus()); else unfind(); }} aria-label="Find in document" aria-expanded={finding}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 100 13 6.5 6.5 0 000-13M15.5 15.5L20 20" /></svg></button>
+      <TabsButton />
       <button class="tool" bind:this={turner} onclick={() => (menu = menu ? null : {})} disabled={!pdf} aria-label="More" aria-expanded={!!menu}><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg></button>
       {#if finding}<div class="row find">{@render finder()}</div>{/if}
       {#if menu}<div class="sheet rise" role="group" aria-label="More">
@@ -224,7 +234,7 @@
         <button onclick={() => { menu = null; side = false; info = true; }}>Details of this PDF</button>
       </div>{/if}
     {:else}
-      <a href="#/">← Library</a><button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>{#if tight}<button onclick={() => (info = !info)} aria-expanded={info}>Details</button>{/if}
+      <button onclick={() => (side = !side)} aria-expanded={side}>Contents</button>{#if tight}<button onclick={() => (info = !info)} aria-expanded={info}>Details</button>{/if}
       <strong class="grow name">{m?.name ?? ''}</strong>
       {@render pager()}{@render markBtn()}{@render zoomer()}{@render fits()}
       <button bind:this={turner} onclick={openMenu} disabled={!pdf} aria-expanded={!!menu} title="One page, scrolling or two pages, dark pages, and rotating">View</button>
@@ -246,7 +256,7 @@
       {#if outline.length}<hr class="gap"><span class="cap">Contents</span>{#each outline as o, i (i)}<button class={['nav item', { above: chapter.above.has(i) }]} aria-current={i === chapter.at ? 'location' : undefined} style="padding-left:{12 + o.depth * 14}px" onclick={() => { chosen = i; visit(o.page); }}><span class="grow break">{o.title}</span><span class="muted">{o.page}</span></button>{/each}{/if}
     </nav>{/if}
     <div class="stage" onwheel={(e) => { if (e.ctrlKey && sheet) { e.preventDefault(); sheet.grow(e); } }} onscrollcapture={() => { if (picking) offer(); }}>
-    {#if pdf}<div class="paper">{#if mode === 'scroll'}<PdfScroll bind:this={sheet} {...fixed} {pdf} {page} {zoom} {dark} {aim} find={words} />{:else}<PdfPage bind:this={sheet} {...fixed} {two} {pdf} {page} {zoom} {dark} {aim} find={words} />{/if}
+    {#if pdf}<div class="paper">{#if mode === 'scroll'}<PdfScroll bind:this={sheet} {...fixed} {pdf} {page} {zoom} {dark} {aim} start={started ? null : start} find={words} />{:else}<PdfPage bind:this={sheet} {...fixed} {two} {pdf} {page} {zoom} {dark} {aim} start={started ? null : start} find={words} />{/if}
       {#if !small.current}<div class="arrows" onwheel={(e) => sheet.roll(e)}><button onclick={() => sheet.nudge(-1)} disabled={now[0] <= 1 && edge.top} aria-label="Scroll up" title="Scroll up, then to the previous page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 15l7-7 7 7" /></svg></button><button onclick={() => sheet.nudge(1)} disabled={now.at(-1) >= total && edge.end} aria-label="Scroll down" title="Scroll down, then to the next page"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7" /></svg></button></div>{/if}</div>
     {:else if unlock}<form class="note" onsubmit={(e) => { e.preventDefault(); const u = unlock; unlock = null; u.answer(password); password = ''; }}><strong>This PDF has a password</strong>{#if unlock.wrong}<span class="warn">That password didn’t work.</span>{/if}<input type="password" aria-label="Password" autocomplete="off" bind:value={password}><button class="primary">Open</button></form>
     {:else}<div class="note">{#if problem}<p>{problem}</p><a href="#/">Back to the library</a>{:else}<p class="muted">Opening…</p>{/if}</div>{/if}

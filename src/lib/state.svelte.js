@@ -53,7 +53,7 @@ class App {
   sought = $derived(this.how.regex && this.q.trim() ? this.tried : { q: this.q, how: this.how });
   findHow = PLAIN; // The options last used in an open PDF.
   list = []; inside = { key: '', list: [] }; // The ids in the library list as it was last shown, and what was found inside PDFs.
-  place = null; trip = []; leaving = null; // Where the list was, the PDFs opened since, and what notes that down as the list closes.
+  place = null; trip = []; strayed = null; leaving = null; // Where the list was, the PDFs opened since, the one the arrows beside a PDF led to, and what notes the place down as the list closes.
 
   /** Website only: tags and product info that came with the Default PDFs. Read-only, and kept apart from the visitor's own. */
   fixed = $state.raw({ tags: [], manuals: {} });
@@ -294,9 +294,14 @@ class App {
   greet() { let seen = true; try { seen = !!localStorage.getItem('ml-guide'); } catch {} if (web && !seen && !this.folders.some((f) => f.kind === 'folder')) this.guide = true; }
   closeGuide() { this.guide = false; try { localStorage.setItem('ml-guide', '1'); } catch {} }
   toggleFilter(id) { this.tagFilter = this.tagFilter.includes(id) ? this.tagFilter.filter((t) => t !== id) : [...this.tagFilter, id]; }
+  /** Why a PDF can't be opened right now, if it can't. */
+  stuck(m) {
+    if (m.state === 'offline') return (web ? `Connect the folder “${m.folder}” again to open this PDF.` : `“${m.folder}” can’t be reached. Plug its drive in, or if the folder was moved, relocate it in Settings → Folders.`);
+    if (m.state === 'missing') return 'This file is missing. If you moved it, right-click it and choose Relocate.';
+  }
   open(m, page) {
-    if (m.state === 'offline') return this.say(web ? `Connect the folder “${m.folder}” again to open this PDF.` : `“${m.folder}” can’t be reached. Plug its drive in, or if the folder was moved, relocate it in Settings → Folders.`);
-    if (m.state === 'missing') return this.say('This file is missing. If you moved it, right-click it and choose Relocate.');
+    const why = this.stuck(m);
+    if (why) return this.say(why);
     openAt(m.id, page);
   }
   /** The website's way to show where something is, as far as a browser goes. */

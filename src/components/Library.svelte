@@ -19,6 +19,8 @@
   import Details from './Details.svelte';
   import DetailsView from './DetailsView.svelte';
   import ViewSlider from './ViewSlider.svelte';
+  import TabsButton from './TabsButton.svelte';
+  import { tabs } from '../lib/tabs.svelte.js';
   import Star from './Star.svelte';
   import Thumb from './Thumb.svelte';
   import { pastePicture } from '../lib/paste.js';
@@ -102,11 +104,11 @@
   function leave() {
     const top = main.querySelector('.top').offsetHeight;
     app.place = { top: main.scrollTop, spots: spots().map((el) => [el.dataset.spot, from(el), el.offsetHeight]).filter(([, y, h]) => y + h > top && y < main.clientHeight).map(([key, y]) => [key, y]) };
-    app.trip = [];
+    app.trip = []; app.strayed = null;
   }
   function comeBack() {
     if (!app.place) return;
-    const { top, spots: seen } = app.place, all = new Map(spots().map((el) => [el.dataset.spot, el])), last = app.trip.length > 1 && all.get('card' + app.trip.at(-1));
+    const { top, spots: seen } = app.place, all = new Map(spots().map((el) => [el.dataset.spot, el])), last = app.strayed && all.get('card' + app.strayed);
     main.scrollTop = top;
     // One that was opened may have moved, when sorted by last opened. Any other will do.
     const [key, y] = seen.find(([k]) => all.has(k) && !app.trip.some((id) => k === 'card' + id)) ?? seen.find(([k]) => all.has(k)) ?? [];
@@ -142,14 +144,17 @@
   const release = () => clearTimeout(timer);
   function open(m) { if (!app.multi) app.open(m); }
   function clear() { app.picked = new Set(); app.multi = false; }
-  function context(e, m) {
-    if (viewing) return;
+  /** The middle button opens a PDF in a tab without leaving the list. */
+  const aside = (e, m, page, hint) => { if (e.button === 1) { e.preventDefault(); tabs.aside([m], page, hint); } };
+  const words = () => ({ q: app.q.trim(), how: app.how });
+  /** page, hint: for something found inside a PDF. */
+  function context(e, m, page, hint) {
     e.preventDefault(); clearTimeout(timer);
     if (long || e.pointerType === 'touch') return;
     if (!app.picked.has(m.id)) app.picked = new Set([m.id]);
     app.sel = m.id;
     const r = e.currentTarget.getBoundingClientRect(), x = e.clientX || r.left + 20, y = e.clientY || r.top + 20; // The menu key has no pointer position.
-    menu = { m, ids: [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - 440)) };
+    menu = { m, page, hint, ids: page ? [m.id] : [...app.picked], x: Math.max(4, Math.min(x, innerWidth - 236)), y: Math.max(4, Math.min(y, innerHeight - (viewing || page ? 100 : 476))) };
     tick().then(() => document.querySelector('[role=menu] button')?.focus());
   }
   const reveals = !viewing; // Whether folders can be shown in Explorer.
@@ -192,14 +197,14 @@
 {#snippet bars(open, dir)}<span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${-45 * dir}deg) scaleX(.55)` : 'translateY(-6px)'}"></span><span class="bar" style="opacity:{open ? 0 : 1}"></span><span class="bar" style="transform-origin:{dir > 0 ? 'left' : 'right'};transform:{open ? `translate(${5 * dir}px,0) rotate(${45 * dir}deg) scaleX(.55)` : 'translateY(6px)'}"></span>{/snippet}
 {#snippet cards(g)}<div class={['grid', view.key, { rows: view.row }]} style="margin-left:{indent(g)}px;grid-template-columns:{view.min ? `repeat(auto-fill,minmax(min(${view.min}px,100%),1fr))` : '1fr'}">
   {#each g.items as m (m.id)}<div data-spot="card{m.id}" class={['card', { sel: app.picked.has(m.id), dim: m.state !== 'ok', tagged: m.all.length }]}>
-    <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
+    <button class="body big" data-card={m.id} title={m.name} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onauxclick={(e) => aside(e, m)} onpointerdown={(e) => press(e, m.id)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => context(e, m)}>
       <span class="thumb" style={view.thumb ? `width:${view.thumb[0]}px;height:${view.thumb[1]}px` : 'width:100%;aspect-ratio:3/4'}><Thumb manual={m} />{#if progress(m)}<span class="read" role="img" aria-label="At page {m.lastPage} of {m.pages}"><i style="width:{progress(m) * 100}%"></i></span>{/if}</span>
       <span class="text"><span class="name break">{m.name}</span>{#if app.nav === 'warranty'}<small class={m.warn ? 'warn' : 'muted'}>{ends(m)}</small>{:else if m.warn}<small class="warn">{m.warn}</small>{:else if view.key === 'tiles'}<small class="muted">{about(m)}</small>{/if}</span></button>
     {#if view.chips && m.all.length}<span class="chips">{@render chips(m, view.key === 'tiles' ? fitting(m.all) : undefined)}</span>{/if}
     <Star manual={m} class="corner" /></div>{/each}
 </div>{/snippet}
 {#snippet lines(g)}{#each g.items as m (m.id)}<div role="row" data-spot="card{m.id}" style="--in:{8 + indent(g)}px" class={['tr', { sel: app.picked.has(m.id), dim: m.state !== 'ok' }]}><div role="cell" class="row" style="flex-wrap:nowrap"><Star manual={m} size={16} />
-  <button class="plain name" data-card={m.id} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} oncontextmenu={(e) => context(e, m)}>{m.name}{#if app.nav === 'warranty'}<br><small class={m.warn ? 'warn' : 'muted'}>{ends(m)}</small>{:else if m.warn}<br><small class="warn">{m.warn}</small>{/if}</button></div>
+  <button class="plain name" data-card={m.id} onclick={(e) => pick(e, m.id)} ondblclick={() => open(m)} onauxclick={(e) => aside(e, m)} oncontextmenu={(e) => context(e, m)}>{m.name}{#if app.nav === 'warranty'}<br><small class={m.warn ? 'warn' : 'muted'}>{ends(m)}</small>{:else if m.warn}<br><small class="warn">{m.warn}</small>{/if}</button></div>
   <div role="cell">{m.folder}</div><div role="cell">{m.pages ?? ''}</div><div role="cell">{@render chips(m)}</div></div>{/each}{/snippet}
 {#snippet tree(list, body)}{#each list as g (g.key)}{#if g.to !== undefined}<div class="link" style="margin-left:{indent(g)}px"><button class="goto" onclick={() => jump(g.to)}>Go to subfolder {g.title} <span aria-hidden="true">→</span></button></div>
   {:else}{@const shut = !!g.title && closed.has(g.key)}<div class="set">{#if g.title}<h2 class={['group', { sub: g.depth }]}><button class={['head', { shut }]} id={g.depth === 0 ? 'folder-' + g.id : undefined} style="padding-left:{10 + indent(g)}px" title={g.path} aria-expanded={!shut} onclick={() => flip(g.key)} oncontextmenu={g.line && ((e) => folderMenu(e, g.line.at(-1)))}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4l4 4 4-4" /></svg><span class="break">{#if g.line && reveals}{#each g.line as f, i (f.path)}{#if i}{' > '}{/if}<!-- svelte-ignore a11y_no_static_element_interactions --><span class="part" title={f.path} oncontextmenu={(e) => folderMenu(e, f)}>{f.title}</span>{/each}{:else}{g.title}{/if}</span></button></h2>{/if}
@@ -215,7 +220,7 @@
 
 <div class={['app', { narrow: narrow.current, phone: small.current }]}>
   <div class={['side', { open: left }]} style="--w:260px;justify-content:flex-end"><Sidebar onfolder={folderMenu} /></div>
-  <main bind:this={main}>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions --><main bind:this={main} onmousedown={(e) => { if (e.button === 1 && e.target.closest('button')) e.preventDefault(); }}>
     <div class="top"><button class="toggle" onclick={flipLeft} aria-label="Folders and tags" aria-expanded={left}>{@render bars(left, 1)}</button>
       <div class="findbox"><input type="search" bind:this={box} bind:value={app.q} onkeydown={(e) => finding.key(e)} aria-invalid={!!app.wrong} aria-label="Search PDFs" placeholder={small.current ? 'Search…' : 'Search names, tags, notes and inside PDFs…  ( / )'}><FindOptions bind:this={finding} how={app.how} onchange={(how) => (app.how = how)} /></div>
       <button class="toggle" onclick={flipRight} aria-label="Details" aria-expanded={right}>{@render bars(right, -1)}</button></div>
@@ -229,7 +234,7 @@
     </div>{/if}
     {#if !web && !viewing && app.folders.find((f) => f.id === app.nav)?.kind === 'default'}<Publish />{/if}
     {#if small.current}
-      <div class="row">{@render counted()}{@render selecting()}<button onclick={() => (options = !options)} aria-expanded={options}>View</button></div>
+      <div class="row">{@render counted()}<TabsButton />{@render selecting()}<button onclick={() => (options = !options)} aria-expanded={options}>View</button></div>
       {#if options}<div class="fold" transition:fold><div class="in"><div class="panel col"><ViewSlider /><div class="row" style="gap:12px">{@render sorting()}</div></div></div></div>{/if}
     {:else}<ViewSlider />
     <div class="row" style="gap:12px">{@render counted()}
@@ -239,17 +244,17 @@
 
     {#if !items.length && !results.length}<div class="none"><p>{searching ? 'Searching inside PDFs…' : app.nav === 'warranty' && !app.q.trim() && !app.tagFilter.length ? 'No PDF has a warranty date yet. Choose a PDF, then fill in Warranty ends under Product info.' : filtering ? 'No PDFs found' : app.status?.busy && app.folders.some((f) => f.kind === 'folder') ? 'Looking for PDFs…' : 'There are no PDFs in your folders yet.'}</p><div class="row" style="justify-content:center">{#if !filtering && web}<button class="primary" onclick={() => app.chooseFolder()}>Choose folder…</button>{/if}{#if filtering}<button onclick={() => { app.q = ''; app.nav = 'all'; app.tagFilter = []; }}>Clear filters</button>{/if}{#if inDefault}<button onclick={() => app.set({ withDefault: true })}>Include {plural(inDefault, 'PDF')} from Default</button>{/if}</div></div>{/if}
 
-    {#if app.nav === 'all' && !filtering && !app.multi && app.reading.length}<Continue {fold} />{/if}
+    {#if app.nav === 'all' && !filtering && !app.multi && app.reading.length}<Continue {fold} {aside} oncontext={context} />{/if}
     {#if items.length && view.key === 'details'}
       <div style="overflow-x:auto;flex:none"><div class="table" role="table" aria-label="PDFs"><div class="tr muted" role="row" style="--in:8px">{#each ['Name', 'Folder', 'Pages', 'Tags'] as h (h)}<b role="columnheader">{h}</b>{/each}</div>{@render tree(groups, lines)}</div></div>
     {:else if items.length}<div class="cards">{@render tree(groups, cards)}</div>{/if}
 
     {#if marked.length}<section class="col"><h2>Saved pages and highlights</h2>
-      {#each marked as s (s.key)}<button data-spot="mark{s.key}" class={['hit big', { dim: s.m.state !== 'ok' }]} onclick={() => app.open(s.m, s.page)}><span class="row"><strong class="grow break">{#if s.color}<span class="dot {s.color}"></span>{/if}{s.title}</strong><span class="muted">{s.m.name} · Page {s.page}</span></span>{#if s.text}<span class="break" style="white-space:pre-wrap">{s.text}</span>{/if}</button>{/each}
+      {#each marked as s (s.key)}<button onauxclick={(e) => aside(e, s.m, s.page)} oncontextmenu={(e) => context(e, s.m, s.page)} data-spot="mark{s.key}" class={['hit big', { dim: s.m.state !== 'ok' }]} onclick={() => app.open(s.m, s.page)}><span class="row"><strong class="grow break">{#if s.color}<span class="dot {s.color}"></span>{/if}{s.title}</strong><span class="muted">{s.m.name} · Page {s.page}</span></span>{#if s.text}<span class="break" style="white-space:pre-wrap">{s.text}</span>{/if}</button>{/each}
     </section>{/if}
 
     {#if results.length}<section id="inside" class="col"><h2>Inside PDFs</h2>{#if cut}<p class="muted" style="margin:0">There are more. Type more to narrow it down.</p>{/if}
-      {#each results as r (r.id + '-' + r.page)}<button data-spot="hit{r.id}-{r.page}" class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = { q: app.q.trim(), how: app.how }; app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
+      {#each results as r (r.id + '-' + r.page)}<button onauxclick={(e) => aside(e, r.m, r.page, words())} oncontextmenu={(e) => context(e, r.m, r.page, words())} data-spot="hit{r.id}-{r.page}" class={['hit big', { dim: r.m.state !== 'ok' }]} onclick={() => { app.hint = words(); app.open(r.m, r.page); }}><span class="row"><strong class="grow break">{r.m.name}</strong><span class="muted">Page {r.page}{r.source === 'ocr' ? ' · scanned' : ''}</span></span><span class="break">{#each parts(r.snippet) as p, i}{#if i % 2}<mark>{p}</mark>{:else}{p}{/if}{/each}</span></button>{/each}
     </section>{/if}
   </main>
   {#if narrow.current && (left || right)}<button class="shade" aria-label="Close panel" onclick={() => (leftNarrow = rightNarrow = false)}></button>{/if}
@@ -260,7 +265,9 @@
   <button class="backdrop" aria-label="Close menu" onclick={() => (menu = null)} oncontextmenu={(e) => { e.preventDefault(); menu = null; }}></button>
   <div role="menu" style="left:{menu.x}px;top:{menu.y}px">{#if menu.folder}
     <button role="menuitem" class="break" onclick={act((m) => app.revealFolder(m.folder.path))}>Show “{menu.folder.title}”{SHOW.endsWith('Explorer') ? ' in Explorer' : ''}</button>{:else}
-    <button role="menuitem" onclick={act((m) => app.open(m.m))}>Open</button>
+    <button role="menuitem" onclick={act((m) => { if (m.hint) app.hint = m.hint; app.open(m.m, m.page); })}>Open</button>
+    <button role="menuitem" disabled={menu.ids.length > 30} title={menu.ids.length > 30 ? 'Choose 30 or fewer' : undefined} onclick={act((m) => { tabs.aside(m.ids.map((id) => app.byId.get(id)).filter(Boolean), m.page, m.hint); if (app.multi) clear(); })}>{menu.ids.length > 1 ? `Open ${menu.ids.length} in new tabs` : 'Open in new tab'}</button>
+    {#if !viewing && !menu.page}
     <button role="menuitem" onclick={act((m) => app.favourite(m.ids, !m.m.favourite))}>{menu.m.favourite ? 'Remove from favourites' : 'Favourite'}</button>
     <details><summary>Add tag</summary><div class="row">{#each app.tags as t (t.id)}<button class="chip mini" style={tint(t)} onclick={act((m) => app.tag(m.ids, { add: [t.id] }))}>{t.name}</button>{/each}<AddTag onadd={(t) => act((m) => app.tagNew(m.ids, t))()} placeholder="New tag + Enter" /></div></details>
     <details><summary>Set device</summary><div class="row"><BulkField items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} ondone={() => (menu = null)} /></div></details>
@@ -270,7 +277,7 @@
     {#if menu.m.state === 'offline'}{@const f = app.folders.find((x) => x.id === menu.m.folderId && x.kind === 'folder')}{#if f}<button role="menuitem" onclick={act(() => app.relocateFolder(f))}>Relocate folder…</button>{/if}{/if}
     {#if menu.ids.length === 1 && app.inDefault(menu.m)}<button role="menuitem" onclick={act((m) => app.copyLink(m.m))}>Copy link</button>{/if}
     <button role="menuitem" disabled={menu.m.state !== 'ok'} onclick={act((m) => app.reveal(m.m))}>{SHOW}</button>
-    <DefaultButtons items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} role="menuitem" onask={() => (menu = null)} />{/if}
+    <DefaultButtons items={menu.ids.map((id) => app.byId.get(id)).filter(Boolean)} role="menuitem" onask={() => (menu = null)} />{/if}{/if}
   </div>
 {/if}
 
@@ -314,6 +321,6 @@
   .table .group, .table .link { padding: 4px 0; border-bottom: 1px solid var(--line); }
   .keep { color: var(--link); } .dot { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border-radius: 3px; }
   .hit { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; text-align: left; background: var(--card); border-color: var(--line); } #inside { scroll-margin-top: 70px; margin-top: 8px; }
-  [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 390px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  [role=menu] { position: fixed; z-index: 21; width: 230px; max-height: 430px; overflow: auto; display: flex; flex-direction: column; padding: 6px; background: var(--ctl); border: 1px solid var(--ctlline); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
   [role=menuitem] { text-align: left; border: 0; background: none; } [role=menuitem]:hover:not(:disabled) { background: var(--active); } details { padding: 0 12px; } details .row { padding-bottom: 8px; }
 </style>

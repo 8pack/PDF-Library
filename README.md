@@ -62,6 +62,7 @@ The **?** at the bottom of the left panel opens *How it works*, a short guide. T
 
 - **Highlights:** select text in a PDF and choose a colour. The same menu can use the text as the brand, model number or device. Click a highlight to change its colour, add a note or remove it. They are listed under Contents, in the details panel and in search. The PDF file isn’t changed.
 - **Highlights as text:** *Copy as text* and *Save…*, under a PDF's highlights and saved pages, take them out with their notes and page numbers.
+- **Tabs:** every PDF you open gets a tab beside *Library*, which keeps its page, zoom and place, also after the app was closed. Right-click a PDF and choose *Open in new tab*, or click it with the middle button, to open it without leaving the list. Drag tabs to reorder them, and right-click one for more. On a phone, the number at the top lists the open PDFs.
 - **Continue reading:** PDFs you started are in a row above All PDFs, and a bar on each thumbnail shows how far you got. × takes one out of the row until you open it again.
 - **Saved searches:** search or choose tags, then **Save this search**. It appears in the sidebar with its folder, tags and search text.
 - **Suggested product info:** Settings → Suggested product info lists brands, model numbers and devices worked out from names, folders and first pages. Nothing is saved until you accept it.
